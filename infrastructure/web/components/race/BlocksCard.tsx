@@ -18,6 +18,8 @@ type Block = {
   travel?: { date: string; mode: "z2" | "rest" }[];
   riding_start?: string;
   projection?: { before?: Snap; after_block?: Snap; after_recovery?: Snap; fitness_gain?: number; block_tss: number } | null;
+  no_bike?: { instead: { session_id: number; date: string; type: string; minutes: number; status: string }[];
+             rides_set_aside: number; ride_hours_set_aside: number };
   recovery?: { level: "provisional" | "light" | "standard" | "deep"; from: string; to: string;
                settled: { on: string; actual_tss: number; planned_tss: number | null; form_end: number | null } | null };
 };
@@ -108,7 +110,7 @@ export function BlocksCard({ goalId }: { goalId: number }) {
         </p>
       ) : (
         <ul className="space-y-2">
-          {blocks.map((b) => (
+          {blocks.map((b) => b.no_bike ? <NoBikeItem key={b.id} b={b} onRemove={() => remove(b)} /> : (
             <li key={b.id} className="rounded-xl bg-[#18181B] px-3.5 py-3 flex items-start gap-3">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-[#E4E4E7]">{b.name}</p>
@@ -163,6 +165,7 @@ export function BlocksCard({ goalId }: { goalId: number }) {
           ))}
         </ul>
       )}
+      <TripsWithoutBike goalId={goalId} blocks={blocks} onSaved={refresh} />
       {listErr && <p className="text-xs text-[#F87171] mt-2">{listErr}</p>}
       {adding && <AddBlockSheet goalId={goalId} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); refresh(); }} />}
     </section>
@@ -425,3 +428,87 @@ function AddBlockSheet({ goalId, onClose, onSaved }: { goalId: number; onClose: 
     </div>
   );
 }
+
+type PlannedTrip = { id: number; name: string; start_date: string; end_date: string; destination: string | null };
+
+/** Planned trips the plan doesn't know about yet: one tap turns one into "no bike" (runs instead of rides). */
+function TripsWithoutBike({ goalId, blocks, onSaved }: { goalId: number; blocks: Block[]; onSaved: () => void }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const { data: trips = [] } = useQuery<PlannedTrip[]>({
+    queryKey: ["planned-trips"],
+    queryFn: () => fetch(`${BASE}/planned-trips`).then((r) => (r.ok ? r.json() : [])).then((d) => (Array.isArray(d) ? d : [])),
+  });
+  const [busy, setBusy] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const open = trips.filter((t) => t.end_date >= today
+    && !blocks.some((b) => b.start_date <= t.end_date && b.end_date >= t.start_date));
+  if (!open.length) return null;
+  async function noBike(t: PlannedTrip) {
+    setBusy(t.id); setErr(null);
+    try {
+      const r = await fetch(`${BASE}/race-plans/goals/${goalId}/blocks`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: t.name, start_date: t.start_date, end_date: t.end_date, kind: "no_bike", days: [] }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? "Couldn't add it");
+      onSaved();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't add it"); }
+    finally { setBusy(null); }
+  }
+  return (
+    <div className="mt-4 pt-4 border-t border-[#18181B] space-y-2">
+      <p className="text-[10px] uppercase tracking-widest text-[#52525B]">Trips coming up</p>
+      {open.map((t) => (
+        <div key={t.id} className="flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <p className="text-sm text-[#E4E4E7] truncate">{t.name}</p>
+            <p className="text-[11px] text-[#71717A]">{fmt(t.start_date)} – {fmt(t.end_date)}</p>
+          </div>
+          <button onClick={() => noBike(t)} disabled={busy === t.id}
+                  className="shrink-0 text-xs text-[#F59E0B] hover:underline disabled:opacity-50">
+            {busy === t.id ? "Planning…" : "No bike there →"}
+          </button>
+        </div>
+      ))}
+      <p className="text-[11px] text-[#52525B]">
+        No bike: the rides on those days are set aside, your runs and gym stay, and each week&apos;s long ride becomes
+        a long easy run (running kept under ~3½ h a week). Taking the bike? Add it as a tour instead.
+      </p>
+      {err && <p className="text-xs text-[#F87171]">{err}</p>}
+    </div>
+  );
+}
+
+function NoBikeItem({ b, onRemove }: { b: Block; onRemove: () => void }) {
+  const nb = b.no_bike!;
+  const p = b.projection;
+  return (
+    <li className="rounded-xl bg-[#18181B] px-3.5 py-3 flex items-start gap-3">
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium text-[#E4E4E7]">{b.name} <span className="text-[11px] font-normal text-[#71717A]">· no bike</span></p>
+        <p className="text-[11px] text-[#71717A] mt-0.5">
+          {fmt(b.start_date)} – {fmt(b.end_date)} · {nb.rides_set_aside} rides set aside (~{nb.ride_hours_set_aside} h)
+        </p>
+        {nb.instead.length > 0 && (
+          <div className="mt-2 space-y-0.5">
+            {nb.instead.map((x) => (
+              <p key={x.session_id} className="text-[11px] tabular-nums flex gap-2">
+                <span className="w-20 shrink-0 text-[#71717A]">{fmt(x.date)}</span>
+                <span className="flex-1 min-w-0 truncate text-[#A1A1AA]">{x.status === "completed" ? "✓ " : ""}{x.type}</span>
+                <span className="shrink-0 text-[#71717A]">{hm(x.minutes)}</span>
+              </p>
+            ))}
+          </div>
+        )}
+        {p?.before && p.after_block && (
+          <p className="text-[11px] text-[#A1A1AA] mt-2">
+            Fitness {p.before.fitness} → {p.after_block.fitness} over the trip, form {p.after_block.form > 0 ? "+" : ""}{p.after_block.form} when
+            you&apos;re back — rested, a good place to restart the long rides.
+          </p>
+        )}
+      </div>
+      <button onClick={onRemove} className="text-[#52525B] hover:text-[#F87171] p-1" aria-label="Remove"><Trash2 size={14} /></button>
+    </li>
+  );
+}
+

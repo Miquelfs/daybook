@@ -26,6 +26,7 @@ from pathlib import Path
 
 _ROOT = Path(__file__).parents[3]
 
+from domains.health.activity_time import moving_or_none
 from infrastructure.db.connection import get_connection
 from domains.health.strava.strava_client import StravaClient
 
@@ -249,7 +250,8 @@ def _import_strava_only(conn, strava_act: dict, fetch_detail: bool, client: Stra
             strava_act.get("name"),
             start_date,
             strava_act.get("elapsed_time"),
-            strava_act.get("moving_time"),
+            moving_or_none(_strava_type_to_key(strava_act.get("sport_type") or strava_act.get("type") or ""),
+                           strava_act.get("moving_time")),
             strava_act.get("distance"),
             strava_act.get("total_elevation_gain"),
             int(strava_act.get("average_heartrate") or 0) or None,

@@ -241,6 +241,85 @@ def create(conn, goal_id: int, name: str, start: str, end: str, days: list[dict]
     return get(conn, cur.lastrowid)
 
 
+# ── away without a bike ──────────────────────────────────────────────────────
+
+NO_BIKE = "no_bike"
+LONG_RUN_MIN = 70            # the week's long ride becomes a long easy run
+EXTRA_RUN_MIN = 40           # and a second easy run in a week that had 3+ rides
+RUN_CAP_WEEK_MIN = 210       # running in a no-bike week stays under ~3.5 h — tendons, not lungs, are the limit
+
+
+def create_no_bike(conn, goal_id: int, name: str, start: str, end: str) -> dict:
+    """A trip without a bike (Christmas away): the rides inside it are set aside, runs and gym stay
+    where they are (pinned — the re-plan won't move bike work onto those days), each week's long ride
+    becomes a long easy run and a week that had three or more rides gets one more easy run — the
+    aerobic base keeps ticking without ramping the running past ~3.5 h a week. No recovery week after:
+    it's a lighter stretch, not a big one."""
+    ensure_table(conn)
+    if end < start:
+        raise ValueError("end before start")
+    overlap = conn.execute(
+        "SELECT name FROM training_blocks WHERE goal_id=? AND start_date <= ? AND end_date >= ?",
+        (goal_id, end, start)).fetchone()
+    if overlap:
+        raise ValueError(f"overlaps '{overlap[0]}'")
+    from domains.training.b_race import _insert, _steady, easy_run
+    from domains.training.reflow import _ensure_columns
+    _ensure_columns(conn)
+    ch: dict = {"displaced": [], "tour_sessions": [], "pinned": [], "recovery": [], "no_bike": True}
+    rows = conn.execute(
+        "SELECT * FROM plan_sessions WHERE goal_id=? AND status='pending' AND session_date BETWEEN ? AND ? "
+        "AND lower(session_type) != 'race day' ORDER BY session_date", (goal_id, start, end)).fetchall()
+    rides = [r for r in rows if r["discipline"] == "cycling"]
+    others = [r for r in rows if r["discipline"] != "cycling"]
+    for r in rides:
+        conn.execute("UPDATE plan_sessions SET status='displaced', schedule_note=? WHERE id=?",
+                     (f"No bike: {name}", r["id"]))
+        ch["displaced"].append(r["id"])
+    for r in others:
+        if not r["is_displaced"]:
+            conn.execute("UPDATE plan_sessions SET is_displaced=1 WHERE id=?", (r["id"],))
+            ch["pinned"].append(r["id"])
+
+    def eff(r):
+        return r["effective_duration_min"] or r["duration_min"] or 0
+
+    a, b = date.fromisoformat(start), date.fromisoformat(end)
+    weeks: dict[date, list] = {}
+    for r in rides:
+        d = date.fromisoformat(r["session_date"])
+        weeks.setdefault(d - timedelta(days=d.weekday()), []).append(r)
+    for monday, rs in sorted(weeks.items()):
+        days = [monday + timedelta(days=i) for i in range(7) if a <= monday + timedelta(days=i) <= b]
+        busy = {r["session_date"] for r in others}
+        run_min = sum(eff(r) for r in others if date.fromisoformat(r["session_date"]) in days)
+        free = [d for d in days if d.isoformat() not in busy]
+        longs = [r for r in rs if (r["role"] or "") in ("long", "long2") or eff(r) >= 150]
+        long_day = None
+        if longs and free:
+            want = date.fromisoformat(longs[0]["session_date"])
+            long_day = want if want in free else max(free, key=lambda d: (d.weekday() >= 5, -abs((d - want).days)))
+            mins = min(LONG_RUN_MIN, max(0, RUN_CAP_WEEK_MIN - run_min))
+            if mins >= 40:
+                run = {"type": "Running - Long Easy Run", "duration": mins, "zone": "Z2", "role": "run", "structure": [
+                    _steady("Long easy run", mins, "Z2", "conversational — walk the steep bits; this is the week's long ride")]}
+                ch["tour_sessions"].append(_insert(conn, goal_id, long_day, run, f"No bike: {name} — the long ride, on foot",
+                                                   pinned=True))
+                run_min += mins
+                free.remove(long_day)
+        if len(rs) >= 3 and run_min + EXTRA_RUN_MIN <= RUN_CAP_WEEK_MIN:
+            spaced = [d for d in free if long_day is None or abs((d - long_day).days) > 1]
+            if spaced:
+                d = spaced[len(spaced) // 2]
+                ch["tour_sessions"].append(_insert(conn, goal_id, d, easy_run(None, EXTRA_RUN_MIN),
+                                                   f"No bike: {name} — instead of a ride", pinned=True))
+    cur = conn.execute(
+        """INSERT INTO training_blocks (goal_id, kind, name, start_date, end_date, days_json, changes_json)
+           VALUES (?,?,?,?,?,?,?)""", (goal_id, NO_BIKE, name, start, end, "[]", json.dumps(ch)))
+    conn.commit()
+    return get(conn, cur.lastrowid)
+
+
 def delete(conn, block_id: int) -> None:
     """Undo a block exactly: remove its tour days, restore set-aside and recovery-week sessions."""
     ensure_table(conn)
@@ -261,6 +340,8 @@ def delete(conn, block_id: int) -> None:
     for sid in ch.get("displaced", []):
         conn.execute("UPDATE plan_sessions SET status='pending', schedule_note=NULL WHERE id=? AND status='displaced'",
                      (sid,))
+    for sid in ch.get("pinned", []):
+        conn.execute("UPDATE plan_sessions SET is_displaced=0 WHERE id=? AND status='pending'", (sid,))
     _restore_recovery(conn, ch.get("recovery", []))
     _undo_travel(conn, ch.get("travel") or {})
     conn.execute("DELETE FROM training_blocks WHERE id=?", (block_id,))
@@ -369,8 +450,24 @@ def _out(conn, b) -> dict:
             "planned_hours": round(sum(s["effective_duration_min"] or 0 for s in sessions) / 60, 1),
             "travel": (ch.get("travel") or {}).get("days", []),
             "riding_start": (ch.get("travel") or {}).get("orig_start") or b["start_date"],
-            "recovery": _recovery_out(b),
-            "projection": projection(conn, b)}
+            "recovery": None if ch.get("no_bike") else _recovery_out(b),
+            "projection": projection(conn, b),
+            **(_no_bike_out(conn, b, ch) if ch.get("no_bike") else {})}
+
+
+def _no_bike_out(conn, b, ch) -> dict:
+    """A trip without a bike: what you do instead, day by day, and how much riding it set aside."""
+    runs = conn.execute(
+        "SELECT id, session_date, session_type, effective_duration_min, status FROM plan_sessions WHERE goal_id=? "
+        "AND discipline != 'cycling' AND status IN ('pending', 'completed') AND session_date BETWEEN ? AND ? "
+        "ORDER BY session_date", (b["goal_id"], b["start_date"], b["end_date"])).fetchall()
+    gone = conn.execute(f"SELECT COALESCE(SUM(COALESCE(effective_duration_min, duration_min)), 0) FROM plan_sessions "
+                        f"WHERE id IN ({','.join('?' * len(ch.get('displaced', []))) or 'NULL'})",
+                        ch.get("displaced", [])).fetchone()[0] if ch.get("displaced") else 0
+    return {"no_bike": {"instead": [{"session_id": r["id"], "date": r["session_date"],
+                                     "type": r["session_type"].split(" - ", 1)[-1], "minutes": r["effective_duration_min"],
+                                     "status": r["status"]} for r in runs],
+                        "rides_set_aside": len(ch.get("displaced", [])), "ride_hours_set_aside": round(gone / 60, 1)}}
 
 
 def list_blocks(conn, goal_id: int | None = None) -> list[dict]:
@@ -384,8 +481,9 @@ def context_for_coach(conn, start: str, end: str) -> list[dict]:
     ensure_table(conn)
     s = (date.fromisoformat(start) - timedelta(days=14)).isoformat()
     return [{"name": b["name"], "kind": b["kind"], "from": b["start_date"], "to": b["end_date"],
-             "recovery_week_after": [(date.fromisoformat(b["end_date"]) + timedelta(days=1)).isoformat(),
-                                     (date.fromisoformat(b["end_date"]) + timedelta(days=7)).isoformat()]}
+             "recovery_week_after": None if b["kind"] == "no_bike" else
+             [(date.fromisoformat(b["end_date"]) + timedelta(days=1)).isoformat(),
+              (date.fromisoformat(b["end_date"]) + timedelta(days=7)).isoformat()]}
             for b in conn.execute("SELECT * FROM training_blocks WHERE end_date >= ? AND start_date <= ?", (s, end))]
 
 
@@ -470,7 +568,7 @@ def settle(conn, b, today: date | None = None) -> dict | None:
     """Once the block is over and its rides are in: replace the provisional recovery with the right-sized one."""
     today = today or date.today()
     ch = json.loads(b["changes_json"] or "{}")
-    if ch.get("settled") or date.fromisoformat(b["end_date"]) >= today:
+    if ch.get("settled") or ch.get("no_bike") or date.fromisoformat(b["end_date"]) >= today:
         return None
     rows = conn.execute("SELECT date, daily_tss, ctl, atl FROM training_load_daily WHERE sport='combined' "
                         "AND date BETWEEN ? AND ? ORDER BY date", (b["start_date"], b["end_date"])).fetchall()

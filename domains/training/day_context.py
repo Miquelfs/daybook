@@ -157,7 +157,7 @@ class DayContextReader:
             return None
         r = self.conn.execute(
             "SELECT name FROM training_blocks WHERE date(end_date, '+1 day') <= ? AND date(end_date, '+7 day') >= ? "
-            "LIMIT 1", (d, d)).fetchone()
+            "AND kind != 'no_bike' LIMIT 1", (d, d)).fetchone()
         return r[0] if r else None
 
     def context(self, d: str) -> dict:
@@ -193,7 +193,7 @@ class DayContextReader:
                 "SELECT name, kind FROM training_blocks WHERE start_date <= ? AND end_date >= ? LIMIT 1", (d, d)).fetchone()
         if tb is not None:
             ctx["tour_block"] = tb[0]
-            ctx["label"] = f"{(tb[1] or 'tour').title()}: {tb[0]}"
+            ctx["label"] = f"No bike: {tb[0]}" if tb[1] == "no_bike" else f"{(tb[1] or 'tour').title()}: {tb[0]}"
             return ctx                                   # window 0 → re-plan places nothing else here
         blk = self.block(d)
         if blk is not None:

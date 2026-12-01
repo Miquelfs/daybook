@@ -19,7 +19,7 @@ import { ActivitySplitsChart } from "@/components/ActivitySplitsChart";
 import { BestEffortsCard, SameRouteCard } from "@/components/activity/EffortsCards";
 import { PlannedVsActual } from "@/components/PlannedVsActual";
 import { FitFileCard } from "@/components/activity/FitFileCard";
-import { SPORT_COLORS, sportOf } from "@/lib/sport";
+import { SPORT_COLORS, activityTypeLabel, sportOf, usesElapsed } from "@/lib/sport";
 import { ColSign, hms, ordinal } from "@/components/training/ColSign";
 import { ActivityRouteReview } from "@/components/omyra/coll/RideReview";
 
@@ -269,9 +269,12 @@ export default async function ActivityPage({ params }: Props) {
   const title = isGym && activity.plan_session && genericName
     ? activity.plan_session.session_type.replace(/^Strength - /, "")
     : activity.name ?? activity.activity_type ?? "Activity";
-  const typeLabel = isGym && /stop_watch|^training$|^other$/.test(at) ? "gym" : (activity.activity_type ?? "").replace(/_/g, " ");
+  const typeLabel = isGym && /stop_watch|^training$|^other$/.test(at) ? "gym" : activityTypeLabel(activity.activity_type);
   const hasDistance = (activity.distance_meters ?? 0) > 50;
-  const time = analysis?.moving_s || activity.moving_time_seconds || activity.duration_seconds;
+  // a tennis match / gym session is the whole session, not the seconds the GPS saw you move
+  const time = usesElapsed(activity.activity_type)
+    ? activity.duration_seconds
+    : analysis?.moving_s || activity.moving_time_seconds || activity.duration_seconds;
   const splitsWithDistance = (activity.splits ?? []).filter((x) => (x.distance_m ?? 0) > 0);
 
   return (

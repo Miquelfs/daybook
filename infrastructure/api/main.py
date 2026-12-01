@@ -295,6 +295,10 @@ def _run_migrations() -> None:
     except Exception as e:                       # noqa: BLE001 — never block the API on a repair
         print(f"[startup] activity repair failed: {e}")
     _conn19.close()
+    # court / gym sessions count their whole duration (not Garmin's moving time) — once, off the request path
+    import threading as _th_at
+    from domains.health.activity_time import repair_in_background as _activity_time_repair
+    _th_at.Thread(target=_activity_time_repair, daemon=True, name="activity-time").start()
     # money.db: all CREATE ... IF NOT EXISTS (receipts tables etc.) — idempotent
     from domains.money.money_db import init_money_db as _init_money_db
     _init_money_db()

@@ -51,3 +51,22 @@ export function sportFamily(activityType: string | null): SportFamily {
   if (/ski|snow/.test(t)) return "snow";
   return "other";
 }
+
+/** Court, gym and team sports: the whole session is the activity — Garmin's "moving" time on a tennis
+ *  match only counts the running about. Same list as domains/health/activity_time.py. */
+const ELAPSED = /tennis|padel|paddel|pickleball|squash|badminton|racquet|strength|weight|gym|yoga|pilates|hiit|crossfit|stop_?watch|fitness_equipment|indoor_cardio|soccer|football|basketball|volleyball|handball|hockey|rugby|boxing|martial|climb_indoor|bouldering/;
+
+export function usesElapsed(activityType: string | null | undefined): boolean {
+  return ELAPSED.test((activityType ?? "").toLowerCase());
+}
+
+/** Garmin's type key as words: "tennis_v2" → "tennis", "indoor_cycling" → "indoor cycling". */
+export function activityTypeLabel(activityType: string | null | undefined): string {
+  const t = (activityType ?? "").toLowerCase().replace(/_v\d+$/, "");
+  const named: Record<string, string> = {
+    strength_training: "strength", stop_watch: "gym", fitness_equipment: "gym", indoor_cardio: "cardio",
+    virtual_ride: "virtual ride", road_biking: "road ride", mountain_biking: "mountain bike", gravel_cycling: "gravel ride",
+    lap_swimming: "pool swim", open_water_swimming: "open water swim", treadmill_running: "treadmill run",
+  };
+  return named[t] ?? t.replace(/_/g, " ");
+}

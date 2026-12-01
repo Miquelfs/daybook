@@ -196,8 +196,10 @@ def _blocked_weeks(conn) -> set[date]:
     """Mondays of weeks touched by a tour/camp or its recovery week."""
     out: set[date] = set()
     try:
-        for b in conn.execute("SELECT start_date, end_date FROM training_blocks").fetchall():
-            d, end = date.fromisoformat(b[0]), date.fromisoformat(b[1]) + timedelta(days=7)
+        has_kind = any(c[1] == "kind" for c in conn.execute("PRAGMA table_info(training_blocks)"))
+        for b in conn.execute(f"SELECT start_date, end_date, {'kind' if has_kind else 'NULL'} FROM training_blocks").fetchall():
+            # a trip without a bike brings its own runs and needs no recovery week after
+            d, end = date.fromisoformat(b[0]), date.fromisoformat(b[1]) + timedelta(days=0 if b[2] == "no_bike" else 7)
             while d <= end:
                 out.add(_monday(d))
                 d += timedelta(days=7)

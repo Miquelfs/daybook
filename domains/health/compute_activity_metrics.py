@@ -342,6 +342,10 @@ def compute_for_activity(conn, activity_id: str, date_str: str,
         if row:
             return False
 
+    if not moving_time_s:          # court / gym sports store no moving time: the stream spans the whole session
+        r = conn.execute("SELECT duration_seconds FROM activities WHERE id=?", (activity_id,)).fetchone()
+        moving_time_s = int(r[0]) if r and r[0] else 0
+
     sport = SPORT_MAP.get((activity_type or "").lower(), "other")
     zones_config = _get_zones(conn, date_str, sport if sport != "other" else "run")
     streams = _load_streams(conn, activity_id)

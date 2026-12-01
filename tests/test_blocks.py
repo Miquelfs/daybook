@@ -165,5 +165,55 @@ class RecoveryWeekKeyWorkTest(BlockTest):
                          (p["duration_min"], "Z3", "displaced", "No free slot this week"))
 
 
+
+class NoBikeTripTest(BlockTest):
+    """Christmas in Texas, 22 Dec – 1 Jan, no bike: runs instead of rides, nothing after it softened."""
+
+    def make_trip(self):
+        return blocks.create_no_bike(self.c, 1, "Christmas in Texas", "2026-12-22", "2027-01-01")
+
+    def test_rides_set_aside_runs_instead(self):
+        out = self.make_trip()
+        rides = self.c.execute("SELECT COUNT(*) FROM plan_sessions WHERE discipline='cycling' AND status='pending' "
+                               "AND session_date BETWEEN '2026-12-22' AND '2027-01-01'").fetchone()[0]
+        self.assertEqual(rides, 0)
+        longs = self.c.execute("SELECT session_date, effective_duration_min, is_displaced FROM plan_sessions "
+                               "WHERE session_type='Running - Long Easy Run'").fetchall()
+        self.assertEqual(len(longs), 2)                       # one per week the trip touches with a long ride
+        self.assertTrue(all(r["is_displaced"] == 1 and r["effective_duration_min"] <= 70 for r in longs))
+        for monday in ("2026-12-21", "2026-12-28"):
+            run = self.c.execute("SELECT COALESCE(SUM(effective_duration_min), 0) FROM plan_sessions WHERE discipline='running' "
+                                 "AND status='pending' AND session_date BETWEEN max(?, '2026-12-22') AND min(date(?, '+6 day'), '2027-01-01')",
+                                 (monday, monday)).fetchone()[0]
+            self.assertLessEqual(run, blocks.RUN_CAP_WEEK_MIN)
+        self.assertIsNone(out["recovery"])
+        self.assertGreater(out["no_bike"]["rides_set_aside"], 0)
+
+    def test_replan_puts_no_ride_in_the_trip_and_nothing_after_is_cut(self):
+        after_before = self.c.execute("SELECT id, effective_duration_min, intensity_zone FROM plan_sessions "
+                                      "WHERE session_date BETWEEN '2027-01-02' AND '2027-01-08' ORDER BY id").fetchall()
+        self.make_trip()
+        rf.date = fake_date(2026, 12, 21)
+        rf.reflow_goal(self.c, 1)
+        rides = self.c.execute("SELECT COUNT(*) FROM plan_sessions WHERE discipline='cycling' AND status='pending' "
+                               "AND session_date BETWEEN '2026-12-22' AND '2027-01-01'").fetchone()[0]
+        self.assertEqual(rides, 0)
+        ctx = DayContextReader(self.c).context("2026-12-25")
+        self.assertEqual((ctx["label"], ctx["window_min"]), ("No bike: Christmas in Texas", 0))
+        self.assertIsNone(DayContextReader(self.c).recovery_after("2027-01-04"))
+        after = self.c.execute("SELECT id, effective_duration_min, intensity_zone FROM plan_sessions "
+                               "WHERE id IN ({}) ORDER BY id".format(
+                                   ",".join(str(r["id"]) for r in after_before))).fetchall()
+        self.assertEqual([tuple(r)[1:] for r in after], [tuple(r)[1:] for r in after_before])
+
+    def test_delete_restores_exactly(self):
+        b = self.make_trip()
+        blocks.delete(self.c, b["id"])
+        now = self.c.execute("SELECT id, session_date, status, effective_duration_min, intensity_zone "
+                             "FROM plan_sessions ORDER BY id").fetchall()
+        self.assertEqual([tuple(r) for r in now], [tuple(r) for r in self.before])
+        self.assertEqual(self.c.execute("SELECT COUNT(*) FROM plan_sessions WHERE is_displaced=1").fetchone()[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

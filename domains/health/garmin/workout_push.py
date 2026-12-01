@@ -139,6 +139,26 @@ def trimmed_structure(session: dict) -> tuple[list[dict], int]:
             # nearest whole number of repeats; a tie keeps the extra repeat
             drop = min(structure[i]["reps"] - 1, round(cut / max(1, rep_min(structure[i])) - 0.01))
             structure[i] = dict(structure[i], reps=structure[i]["reps"] - drop)
+    # Longer than its steps (templates whose steps don't fill the session, a plan that lengthened it):
+    # the rest is Zone 2 — an aerobic finish grows, else an endurance block goes in before the cool-down
+    # (a test only gets a longer cool-down). Without it MyWhoosh / the watch ran 5–20 min short.
+    extra = eff - sum(s.get("duration_min") or (s.get("reps", 1) * rep_min(s))
+                      for s in structure if s.get("kind") in ("steady", "intervals"))
+    if extra >= 3:
+        structure = list(structure)
+        last_cool = len(structure) - 1 if structure and structure[-1].get("kind") == "steady" \
+            and structure[-1].get("zone") == "Z1" and len(structure) > 1 else None
+        z2 = [i for i, s in enumerate(structure) if s.get("kind") == "steady" and s.get("zone") == "Z2" and i > 0]
+        if (session.get("session_type") or "").lower().startswith("test") and last_cool is not None:
+            structure[last_cool] = dict(structure[last_cool], duration_min=structure[last_cool]["duration_min"] + extra)
+        elif z2:
+            i = max(z2, key=lambda i: structure[i].get("duration_min") or 0)
+            structure[i] = dict(structure[i], duration_min=(structure[i].get("duration_min") or 0) + extra)
+        else:
+            block = {"kind": "steady", "label": "Endurance", "duration_min": extra, "zone": "Z2",
+                     "cue": "steady Zone 2 to the session's full length"}
+            at = last_cool if last_cool is not None else len(structure)
+            structure.insert(at, block)
     return structure, eff
 
 

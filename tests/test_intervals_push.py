@@ -56,6 +56,38 @@ class WorkoutTextTest(unittest.TestCase):
         self.assertEqual(st[0]["duration_min"], 5)
 
 
+class FullLengthTest(unittest.TestCase):
+    """MyWhoosh ran 5–20 min short: the steps didn't fill the session Daybook showed."""
+
+    def total(self, st):
+        return sum(x.get("duration_min") or x["reps"] * (x["work_min"] + x["rest_min"]) for x in st)
+
+    def test_endurance_block_before_the_cool_down(self):
+        st, eff = trimmed_structure(session("Cycling - Threshold (trainer)", CLIMB, 120))   # steps: 103
+        self.assertEqual(self.total(st), 120)
+        self.assertEqual((st[-2]["label"], st[-2]["zone"], st[-2]["duration_min"]), ("Endurance", "Z2", 17))
+        self.assertEqual(st[-1]["label"], "Cool-down")
+        text, mins = ip.build_text(session("Cycling - Threshold (trainer)", CLIMB, 120))
+        self.assertIn("- Endurance 17m", text)
+
+    def test_aerobic_finish_grows(self):
+        vo2 = [{"kind": "steady", "label": "Warm-up", "duration_min": 15, "zone": "Z1"},
+               {"kind": "intervals", "label": "VO2", "reps": 4, "work_min": 4, "rest_min": 4, "work_zone": "Z5"},
+               {"kind": "steady", "label": "Aerobic finish", "duration_min": 40, "zone": "Z2"}]
+        st, _ = trimmed_structure(session("Cycling - Z2 + VO2 (trainer)", vo2, 96))
+        self.assertEqual((st[-1]["label"], st[-1]["duration_min"]), ("Aerobic finish", 49))
+
+    def test_a_test_gets_a_longer_cool_down(self):
+        t = ftp_test()
+        st, _ = trimmed_structure(session(t["type"], t["structure"], 68))
+        self.assertEqual(self.total(st), 68)
+        self.assertNotIn("Endurance", [x.get("label") for x in st])
+
+    def test_a_couple_of_minutes_is_left_alone(self):
+        st, _ = trimmed_structure(session("Cycling - Threshold (trainer)", CLIMB, 105))
+        self.assertEqual(self.total(st), 103)
+
+
 class FakeClient:
     def __init__(self):
         self.events, self.calls, self.n = {}, [], 0

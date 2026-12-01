@@ -1022,7 +1022,7 @@ class BlockCreate(BaseModel):
     name: str
     start_date: str
     end_date: str
-    kind: str = "tour"
+    kind: str = "tour"                   # tour | camp | no_bike (a trip without a bike: runs instead of rides)
     days: list[BlockDay] = []
 
 
@@ -1124,6 +1124,11 @@ def create_training_block(goal_id: int, body: BlockCreate, conn: DB):
     from domains.training import blocks
     _row(conn, "race_goals", goal_id)
     try:
+        if body.kind == "no_bike":
+            out = blocks.create_no_bike(conn, goal_id, body.name.strip() or "Trip", body.start_date, body.end_date)
+            from domains.training.reflow import reflow_goal
+            reflow_goal(conn, goal_id)
+            return out
         out = blocks.create(conn, goal_id, body.name.strip() or "Tour", body.start_date, body.end_date,
                             [d.model_dump() for d in body.days], "camp" if body.kind == "camp" else "tour")
         _coll_kick(conn)
@@ -1285,16 +1290,17 @@ def rematerialize_goal(
                 raise HTTPException(status_code=422, detail="from must be 'current_week' or ISO YYYY-MM-DD")
             cutoff = from_date
 
-    # tour days belong to their block, not the template — they stay
-    keep = "AND session_type != 'Cycling - Tour day'"
+    # set-aside sessions go too (they're not history — left behind, a B race or trip re-applied on the new
+    # template would bring them back next to their fresh copies); tour days belong to their block and stay
+    keep = "AND session_type NOT IN ('Cycling - Tour day', 'Cycling - Camp day')"
     if cutoff:
         deleted = conn.execute(
-            f"DELETE FROM plan_sessions WHERE goal_id=? AND status='pending' AND session_date >= ? {keep}",
+            f"DELETE FROM plan_sessions WHERE goal_id=? AND status IN ('pending', 'displaced') AND session_date >= ? {keep}",
             (goal_id, cutoff),
         ).rowcount
     else:
         deleted = conn.execute(
-            f"DELETE FROM plan_sessions WHERE goal_id=? AND status='pending' {keep}",
+            f"DELETE FROM plan_sessions WHERE goal_id=? AND status IN ('pending', 'displaced') {keep}",
             (goal_id,),
         ).rowcount
     conn.commit()
@@ -1306,8 +1312,13 @@ def rematerialize_goal(
 def _reapply_on_top(conn, goal_id: int) -> dict:
     """A fresh template has none of what you added on top of it: put the B races' runs (and their
     taper) back, then the gym → run swap, then re-plan around the roster."""
-    from domains.training import b_race, gym_runs
+    from domains.training import b_race, blocks, gym_runs
     b_race.ensure_table(conn)
+    blocks.ensure_table(conn)
+    for b in conn.execute("SELECT * FROM training_blocks WHERE goal_id=? AND kind='no_bike' AND end_date >= ?",
+                          (goal_id, date.today().isoformat())).fetchall():
+        blocks.delete(conn, b["id"])                  # its runs went with the template — rebuild it on the new one
+        blocks.create_no_bike(conn, goal_id, b["name"], b["start_date"], b["end_date"])
     again = []
     for b in conn.execute("SELECT * FROM b_races WHERE goal_id=? ORDER BY race_date", (goal_id,)).fetchall():
         if b["race_date"] <= date.today().isoformat():
