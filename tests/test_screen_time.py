@@ -58,6 +58,12 @@ class TestDurations(unittest.TestCase):
     def test_ocr_digits(self):
         self.assertEqual(parse_duration("lh 2m"), 62)
         self.assertEqual(parse_duration("1h Om"), 60)
+        self.assertEqual(parse_duration("Sh 29m"), 329)
+
+    def test_no_space(self):
+        self.assertEqual(parse_duration("5h29m"), 329)
+        self.assertEqual(parse_duration("29min."), 29)
+        self.assertIsNone(parse_duration("is"))
 
     def test_not_durations(self):
         for t in ("Maps", "08:12", "54", "Most used", "h", "99m"):
@@ -117,6 +123,14 @@ class TestDraft(unittest.TestCase):
         self.assertEqual(d["total_minutes"], 185)
         self.assertEqual(d["categories"], [{"name": "Social", "minutes": 70}])
         self.assertEqual(d["apps"][0]["minutes"], 50)
+
+    def test_total_not_much_bigger(self):
+        w = words(("Sunday, 30 November", 300, 300)) + words(("5h29m", 60, 420, 56))
+        w += words(("Instagram", 200, 1400)) + words(("50m", 990, 1430))
+        d = draft([{"width": 1179, "height": 2556, "words": w}], TODAY)
+        self.assertEqual((d["date"], d["total_minutes"]), ("2026-11-30", 329))
+        self.assertEqual(d["pages"], [{"words": len(w), "total": True, "apps": 1, "categories": 0,
+                                       "date": "2026-11-30"}])
 
     def test_week_view_and_nothing_found_warn(self):
         w = words(("Daily Average", 60, 300)) + words(("3h", 60, 420, 110))

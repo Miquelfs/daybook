@@ -60,17 +60,19 @@ def usage_id(name: str) -> str:
 _H = r"(?:h|hr|hrs|hora|horas|hores)"
 _M = r"(?:m|min|mins|minuto|minutos|minut|minuts)"
 _S = r"(?:s|seg|sec)"
-_DUR_BODY = rf"(?:(\d{{1,2}})\s*{_H}\b\.?)?\s*(?:(\d{{1,2}})\s*{_M}\b\.?)?\s*(?:(\d{{1,2}})\s*{_S}\b\.?)?"
+_END = r"(?![a-z])"          # not \b: "5h29m" has no word break between "h" and "2"
+_DUR_BODY = rf"(?:(\d{{1,2}})\s*{_H}{_END}\.?)?\s*(?:(\d{{1,2}})\s*{_M}{_END}\.?)?\s*(?:(\d{{1,2}})\s*{_S}{_END}\.?)?"
 _DUR_FULL = re.compile(rf"^{_DUR_BODY}$")
-_DUR_TAIL = re.compile(rf"^(.*?\S)\s+((?:\d{{1,2}}\s*{_H}\b\.?\s*)?(?:\d{{1,2}}\s*{_M}\b\.?\s*)?(?:\d{{1,2}}\s*{_S}\b\.?)?)$")
-# OCR swaps in a number next to a unit: "l h 2 m", "1h O m", "Th".
-_OCR_DIGIT = re.compile(rf"(?<![a-z])([0-9oOlI|T]{{1,2}})(?=\s*(?:{_H}|{_M}|{_S})\b)")
+_DUR_TAIL = re.compile(rf"^(.*?\S)\s+((?:\d{{1,2}}\s*{_H}{_END}\.?\s*)?(?:\d{{1,2}}\s*{_M}{_END}\.?\s*)?(?:\d{{1,2}}\s*{_S}{_END}\.?)?)$")
+# OCR swaps in a letter for a digit next to a unit (text is lowercased first): "lh 2m", "sh 29m", "1h om".
+_OCR_DIGIT = re.compile(rf"(?<![a-z])([0-9olit|szbg]{{1,2}})(?=\s*(?:{_H}|{_M}){_END})")
 _TRAIL = re.compile(r"[\s>›»)\]}·.,:;|]+$")
 
 
 def _fix_digits(text: str) -> str:
     def sub(m: re.Match) -> str:
-        return m.group(1).translate(str.maketrans({"o": "0", "O": "0", "l": "1", "I": "1", "|": "1", "T": "1"}))
+        return m.group(1).translate(str.maketrans({"o": "0", "l": "1", "i": "1", "t": "1", "|": "1",
+                                                   "s": "5", "z": "2", "b": "8", "g": "9"}))
     return _OCR_DIGIT.sub(sub, text)
 
 
@@ -303,6 +305,11 @@ def read_page(words: list[dict], width: float, height: float, today: date) -> di
     # Total: the one big duration (the header number), clearly larger than the text around it.
     big = [(s, m) for s, m in durs if s.h >= 1.6 * med_h and m > 0]
     total_seg = None
+    if not big:
+        # No clearly bigger number (a cropped or scaled screenshot): the top-most sizeable duration in
+        # the header, if nothing names it as a category.
+        big = [(s, m) for s, m in durs if s.yc < 0.45 * height and s.h >= 1.2 * med_h and m > 0]
+        big = sorted(big, key=lambda sm: sm[0].y0)[:1]
     if big:
         total_seg, total = max(big, key=lambda sm: (sm[0].h, -sm[0].y0))
         out["total_minutes"] = round(total, 1)
@@ -437,4 +444,8 @@ def draft(pages: list[dict], today: date) -> dict:
         "apps": apps,
         "warnings": warnings,
         "source": "ocr",
+        # what each screenshot gave — tells a screenshot that wasn't read from one that had nothing
+        "pages": [{"words": len(p.get("words") or []), "total": r["total_minutes"] is not None,
+                   "apps": len(r["apps"]), "categories": len(r["categories"]), "date": r["date"]}
+                  for p, r in zip(pages, read)],
     }

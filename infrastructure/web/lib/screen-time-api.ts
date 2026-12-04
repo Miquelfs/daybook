@@ -42,6 +42,8 @@ export type ScreenDraft = {
   warnings: string[];
   source: "ocr" | "claude";
   existing: { total_minutes: number | null; source: string | null } | null;
+  /** What each screenshot gave (OCR drafts only). */
+  pages?: { words: number; total: boolean; apps: number; categories: number; date: string | null }[];
 };
 
 export type ScreenAvg = {

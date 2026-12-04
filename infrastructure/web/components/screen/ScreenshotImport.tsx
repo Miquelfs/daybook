@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ImagePlus, Sparkles, X } from "lucide-react";
 import { Sheet, inputCls } from "@/components/plan/Sheet";
-import { ocrScreenshots } from "@/lib/screen-ocr";
+import { ocrScreenshots, type OcrPage } from "@/lib/screen-ocr";
 import {
   fmtMin, screenApi, type DraftApp, type ScreenClass, type ScreenDraft,
 } from "@/lib/screen-time-api";
@@ -17,6 +17,7 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [pages, setPages] = useState<OcrPage[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<ScreenDraft | null>(null);
@@ -37,14 +38,18 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
     setPickups(d.pickups != null ? String(d.pickups) : "");
   };
 
+  /** Read new screenshots and add them to the ones already read — the day is parsed from all of them. */
   const read = async (fs: File[]) => {
+    if (input.current) input.current.value = "";     // so picking the same file again still fires
     if (!fs.length) return;
-    setFiles(fs);
     setError(null);
     try {
-      const pages = await ocrScreenshots(fs, setBusy);
+      const added = await ocrScreenshots(fs, setBusy);
+      const all = [...pages, ...added];
+      setFiles((xs) => [...xs, ...fs]);
+      setPages(all);
       setBusy("Reading the numbers…");
-      load(await screenApi.parse(pages));
+      load(await screenApi.parse(all));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't read the screenshot");
     } finally {
@@ -119,6 +124,23 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <div className="space-y-4">
+          <div className="flex items-start gap-2">
+            <ul className="flex-1 space-y-0.5 text-[11px] text-[#71717A]">
+              {(draft.pages ?? []).map((p, i) => (
+                <li key={i} className="tabular-nums">
+                  Screenshot {i + 1}: {p.words === 0 ? "no text read" : [
+                    p.date && "date", p.total && "total",
+                    p.categories > 0 && `${p.categories} categories`, p.apps > 0 && `${p.apps} apps`,
+                  ].filter(Boolean).join(" · ") || `${p.words} words, nothing recognised`}
+                </li>
+              ))}
+            </ul>
+            <button type="button" disabled={!!busy} onClick={() => input.current?.click()}
+                    className="shrink-0 inline-flex items-center gap-1 text-xs text-[#F59E0B] disabled:opacity-50">
+              <ImagePlus size={13} />Add screenshot
+            </button>
+          </div>
+
           {draft.warnings.length > 0 && (
             <ul className="space-y-1">
               {draft.warnings.map((w) => (
@@ -128,9 +150,10 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
           )}
 
           <div className="grid grid-cols-3 gap-2">
-            <label className="col-span-3 sm:col-span-1">
+            <label className="col-span-3 sm:col-span-1 min-w-0">
               <span className="text-[10px] text-[#52525B] uppercase tracking-widest">Day</span>
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
+                     className={`${inputCls} min-w-0 max-w-full appearance-none`} />
             </label>
             <label>
               <span className="text-[10px] text-[#52525B] uppercase tracking-widest">Total</span>

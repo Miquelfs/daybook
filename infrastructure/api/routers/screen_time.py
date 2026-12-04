@@ -16,6 +16,7 @@ import os
 import sqlite3
 from collections import defaultdict
 from datetime import date as Date, timedelta
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -249,9 +250,17 @@ def _with_classes(conn: sqlite3.Connection, d: dict) -> dict:
     return d
 
 
+_LAST_OCR = Path(__file__).parents[3] / "data" / "screen_time" / "last_ocr.json"
+
+
 @router.post("/parse")
 def parse(body: ParseBody, conn: DB):
     today = Date.fromisoformat(body.today) if body.today else Date.today()
+    try:   # the last screenshots' OCR words, to replay a misread on the Mac (no image is kept)
+        _LAST_OCR.parent.mkdir(parents=True, exist_ok=True)
+        _LAST_OCR.write_text(json.dumps(body.model_dump()))
+    except OSError:
+        pass
     return _with_classes(conn, draft([p.model_dump() for p in body.pages], today))
 
 
