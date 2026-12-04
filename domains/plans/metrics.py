@@ -338,6 +338,9 @@ _reg(Metric("weight", "Body weight", "health", "kg", "level", "Latest weigh-in; 
 _reg(Metric("screen_time", "Screen time per day", "health", "min", "avg", "Average daily phone screen time.",
             lower_is_better=True),
      lambda c, s, e, p: _avg_daily(c, "screen_time", "total_minutes", s, e))
+_reg(Metric("screen_distracting", "Distracting screen time per day", "health", "min", "avg",
+            "Average daily minutes on apps you marked distracting (Health → Screen).", lower_is_better=True),
+     lambda c, s, e, p: _avg_daily(c, "screen_time", "distracting_minutes", s, e))
 
 # Habits
 _reg(Metric("tag_days", "Days with a tag", "habits", "days", "sum",

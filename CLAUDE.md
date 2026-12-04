@@ -188,6 +188,18 @@ sport (`activity_duplicates` keeps the dropped copy so a resync skips it), re-ma
 days (`domains/training/autolink.py`) and recomputes training load from there. Estimated ride power uses a per-ride
 bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip from the power card).
 
+## Screen time (screenshots)
+
+The iPhone gives a web app no Screen Time access, so each morning you add yesterday's Screen Time **Day view**
+screenshots (top + Most Used list). They're OCR'd **on the phone** (`lib/screen-ocr.ts`, Tesseract in the browser;
+the image never leaves it) and the words + boxes go to `POST /screen-time/parse`; `domains/screen_time/screenshot.py`
+reads the layout (biggest duration = total, category name above a duration = category, name left of a right-side
+duration = app/site, EN/ES/CA). No AI; "Read with Claude" (`/screen-time/read`, `vision.py`) is only a fallback.
+You check the draft, then `/screen-time/ingest` saves it (a manual total only changes the total). Apps are
+productive / neutral / distracting (`screen_app_class`, else `classes.BUILTIN`, else unsorted); the app and its
+website share `class_key`. Each day's split is stored on `screen_time` (`*_minutes`, re-split when a class changes) —
+metrics `screen_distracting` / `screen_productive`. Page: Health → Screen (`/health/screen`).
+
 ## Key Directories
 
 - `infrastructure/web/` — Next.js frontend

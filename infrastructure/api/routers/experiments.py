@@ -218,6 +218,7 @@ _METRIC_MAP: dict[str, dict] = {
     "steps":         {"label": "Steps",            "unit": "steps", "table": "daily_stats", "col": "steps"},
     "screen_total":  {"label": "Screen time",      "unit": "min",   "table": "screen_time", "col": "total_minutes"},
     "screen_unlocks":{"label": "Phone unlocks",    "unit": "count", "table": "screen_time", "col": "unlocks"},
+    "screen_distracting": {"label": "Distracting screen time", "unit": "min", "table": "screen_time", "col": "distracting_minutes"},
     "weight":        {"label": "Weight",           "unit": "kg",    "table": "weight_log",  "col": "weight_kg"},
 }
 

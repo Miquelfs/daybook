@@ -90,6 +90,8 @@ _STATIC_CATALOG: dict[str, dict] = {
     # Screen Time
     "screen_total":      {"label": "Screen time",       "unit": "min",     "category": "screen",   "_type": "simple", "table": "screen_time", "col": "total_minutes"},
     "screen_unlocks":    {"label": "Unlocks",           "unit": "count",   "category": "screen",   "_type": "simple", "table": "screen_time", "col": "unlocks"},
+    "screen_distracting":{"label": "Distracting screen time", "unit": "min", "category": "screen", "_type": "simple", "table": "screen_time", "col": "distracting_minutes"},
+    "screen_productive": {"label": "Productive screen time",  "unit": "min", "category": "screen", "_type": "simple", "table": "screen_time", "col": "productive_minutes"},
     # Location (reads from locations.db)
     "distance_km":       {"label": "Distance traveled", "unit": "km",      "category": "location", "_type": "location_col", "col": "distance_meters", "scale": 0.001},
     "unique_places":     {"label": "Places visited",    "unit": "count",   "category": "location", "_type": "location_col", "col": "unique_places",   "scale": 1.0},
@@ -118,7 +120,7 @@ _TOP_CANDIDATES = [
     "hrv_avg", "sleep_duration", "resting_hr", "steps",
     "activity_count", "total_dist_km", "elevation_gain_m", "training_stress", "moving_time_hours",
     "duty_day", "flight_block_hours", "flight_night_hours",
-    "screen_total", "screen_unlocks",
+    "screen_total", "screen_unlocks", "screen_distracting",
     "distance_km", "unique_places",
     "daily_spend", "dining_out",
     "fatigue_score",

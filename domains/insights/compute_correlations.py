@@ -41,7 +41,7 @@ _STATIC_METRICS = [
     # Aviation
     "flight_block_hours", "flight_night_hours", "duty_day",
     # Screen
-    "screen_total", "screen_unlocks",
+    "screen_total", "screen_unlocks", "screen_distracting", "screen_productive",
     # Location
     "distance_km", "unique_places",
     # Money
@@ -172,6 +172,8 @@ def _fetch(conn, key: str, start: str, end: str) -> dict[str, float]:
         "active_cal":    ("daily_stats",  "active_calories"),
         "screen_total":  ("screen_time",  "total_minutes"),
         "screen_unlocks":("screen_time",  "unlocks"),
+        "screen_distracting": ("screen_time", "distracting_minutes"),
+        "screen_productive":  ("screen_time", "productive_minutes"),
         "weight":        ("weight_log",   "weight_kg"),
         "water_ml":      ("water_log",    "ml"),
         "stress_peak":       ("wellness_daily", "stress_max"),

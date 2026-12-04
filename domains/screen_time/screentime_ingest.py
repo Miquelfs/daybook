@@ -11,6 +11,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from domains.screen_time.classes import resplit
+from domains.screen_time.screenshot import class_key
+
 ROOT = Path(__file__).parents[2]
 DB_PATH = ROOT / "infrastructure" / "db" / "daybook.db"
 
@@ -48,6 +51,8 @@ def _ensure_tables(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_screen_app_date ON screen_app_usage(date)"
     )
+    from infrastructure.db.migrate_screen_time import ensure_extras
+    ensure_extras(conn)
     conn.commit()
 
 
@@ -83,12 +88,14 @@ def ingest(records: list[dict]) -> None:
         for app in app_usage:
             conn.execute(
                 """
-                INSERT INTO screen_app_usage (date, bundle_id, app_name, minutes)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO screen_app_usage (date, bundle_id, app_name, minutes, kind, class_key)
+                VALUES (?, ?, ?, ?, 'app', ?)
                 """,
-                (date_str, app["bundle_id"], app["name"], app["minutes"]),
+                (date_str, app["bundle_id"], app["name"], app["minutes"],
+                 class_key(app["name"] or app["bundle_id"].split(".")[-1])),
             )
 
+        resplit(conn, [date_str])
         inserted += 1
         top_label = f" · top: {top['name']} {top['minutes']:.0f}m" if top else ""
         print(f"  ✓ {date_str}: {rec.get('total_minutes', 0):.0f} min, {rec.get('unlocks', 0)} unlocks{top_label}")

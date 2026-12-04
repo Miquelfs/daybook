@@ -270,15 +270,36 @@ CREATE TABLE IF NOT EXISTS screen_time (
     top_app_name    TEXT,           -- human name of most-used app
     top_app_minutes REAL,           -- minutes on top app
     raw_payload     TEXT,           -- full JSON for re-parsing
+    notifications   INTEGER,
+    source          TEXT,           -- 'screenshot' | 'manual' | 'mac'
+    productive_minutes  REAL,       -- class split (domains/screen_time/classes.py), NULL without app rows
+    neutral_minutes     REAL,
+    distracting_minutes REAL,
+    unsorted_minutes    REAL,       -- apps not placed yet + time the screenshots didn't list
     synced_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
 CREATE TABLE IF NOT EXISTS screen_app_usage (
     date        TEXT NOT NULL,
-    bundle_id   TEXT NOT NULL,
+    bundle_id   TEXT NOT NULL,      -- 'app:instagram' / 'site:instagram.com' (screenshots) or a bundle id
     app_name    TEXT,
     minutes     REAL,
+    kind        TEXT,               -- 'app' | 'site'
+    class_key   TEXT,               -- shared by an app and its website (screenshot.class_key)
     PRIMARY KEY (date, bundle_id)
+);
+
+CREATE TABLE IF NOT EXISTS screen_category_usage (
+    date      TEXT NOT NULL,
+    category  TEXT NOT NULL,        -- Apple's category (Social, Entertainment…)
+    minutes   REAL,
+    PRIMARY KEY (date, category)
+);
+
+CREATE TABLE IF NOT EXISTS screen_app_class (
+    class_key  TEXT PRIMARY KEY,
+    class      TEXT NOT NULL CHECK (class IN ('productive', 'neutral', 'distracting')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_screen_app_date ON screen_app_usage(date);

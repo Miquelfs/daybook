@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, AlertTriangle, Moon, Scale } from "lucide-react";
+import { Activity, AlertTriangle, Moon, Scale, Smartphone } from "lucide-react";
 import { SectionTabs } from "@/components/ui/kit";
 
 const TABS = [
@@ -8,6 +8,7 @@ const TABS = [
   { href: "/health/sleep", label: "Sleep", icon: Moon },
   { href: "/health/weight", label: "Weight", icon: Scale },
   { href: "/health/injuries", label: "Injuries", icon: AlertTriangle },
+  { href: "/health/screen", label: "Screen", icon: Smartphone },
 ] as const;
 
 /** Health's sub-nav — one copy for every Health page. */
