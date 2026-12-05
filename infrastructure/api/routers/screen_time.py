@@ -5,8 +5,7 @@ GET  /screen-time?start=&end=    → range of daily summaries
 GET  /screen-time/report?days=   → Health → Screen: split per day, apps hurting most, weekly trend
 GET  /screen-time/apps           → every app seen with its class
 PUT  /screen-time/apps/{key}     → set (or clear) an app's class, re-splits its days
-POST /screen-time/parse          → OCR words of screenshots (read on the phone) → draft, no AI
-POST /screen-time/read           → screenshots → draft via Claude (fallback)
+POST /screen-time/read           → screenshots → draft via Claude (shows what the read cost)
 POST /screen-time/ingest         → save a day (screenshot draft, manual total, or iPhone Shortcuts)
 """
 
@@ -16,14 +15,13 @@ import os
 import sqlite3
 from collections import defaultdict
 from datetime import date as Date, timedelta
-from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel
 
 from domains.screen_time import classes as cls
-from domains.screen_time.screenshot import class_key, draft, is_site, usage_id
+from domains.screen_time.screenshot import class_key, is_site, usage_id
 from infrastructure.api.db import get_db
 
 router = APIRouter(prefix="/screen-time", tags=["screen_time"])
@@ -111,6 +109,10 @@ def report(conn: DB, days: int = Query(30, ge=7, le=730), end: str | None = None
     cur = [r for r in rows if r["date"] >= start_d.isoformat()]
     prev = [r for r in rows if r["date"] < start_d.isoformat()]
 
+    listed = {r[0]: r[1] or 0 for r in conn.execute(
+        "SELECT date, SUM(minutes) FROM screen_app_usage WHERE date BETWEEN ? AND ? GROUP BY date",
+        (prev_start.isoformat(), end_d.isoformat()))}
+
     def averages(rs) -> dict:
         split_rs = [r for r in rs if r["productive_minutes"] is not None]
         return {
@@ -121,6 +123,8 @@ def report(conn: DB, days: int = Query(30, ge=7, le=730), end: str | None = None
             "neutral": _avg([r["neutral_minutes"] for r in split_rs]),
             "distracting": _avg([r["distracting_minutes"] for r in split_rs]),
             "unsorted": _avg([r["unsorted_minutes"] for r in split_rs]),
+            # part of distracting: time the screenshots didn't list (deleted apps)
+            "unlisted": _avg([max(0.0, (r["total_minutes"] or 0) - listed.get(r["date"], 0)) for r in split_rs]),
         }
 
     avg_now, avg_prev = averages(cur), averages(prev)
@@ -220,26 +224,7 @@ def put_app_class(key: str, body: ClassBody, conn: DB):
     return {"key": key, "cls": cls.effective(body.cls, key), "days_resplit": days}
 
 
-# ── Screenshot → draft ────────────────────────────────────────────────────────
-
-class OcrWord(BaseModel):
-    text: str
-    x0: float
-    y0: float
-    x1: float
-    y1: float
-
-
-class OcrPage(BaseModel):
-    width: float = 0
-    height: float = 0
-    words: list[OcrWord] = []
-
-
-class ParseBody(BaseModel):
-    pages: list[OcrPage]
-    today: str | None = None
-
+# ── Screenshots → draft (Claude) ──────────────────────────────────────────────
 
 def _with_classes(conn: sqlite3.Connection, d: dict) -> dict:
     stored = cls.stored_classes(conn)
@@ -250,25 +235,13 @@ def _with_classes(conn: sqlite3.Connection, d: dict) -> dict:
     return d
 
 
-_LAST_OCR = Path(__file__).parents[3] / "data" / "screen_time" / "last_ocr.json"
-
-
-@router.post("/parse")
-def parse(body: ParseBody, conn: DB):
-    today = Date.fromisoformat(body.today) if body.today else Date.today()
-    try:   # the last screenshots' OCR words, to replay a misread on the Mac (no image is kept)
-        _LAST_OCR.parent.mkdir(parents=True, exist_ok=True)
-        _LAST_OCR.write_text(json.dumps(body.model_dump()))
-    except OSError:
-        pass
-    return _with_classes(conn, draft([p.model_dump() for p in body.pages], today))
-
-
 @router.post("/read")
 async def read_with_claude(conn: DB, files: list[UploadFile] = File(...), today: str | None = Form(None)):
+    from starlette.concurrency import run_in_threadpool
     from domains.screen_time.vision import read_images
     images = [await f.read() for f in files][:4]
-    d = read_images(images, Date.fromisoformat(today) if today else Date.today())
+    # The call takes ~10–20 s: off the event loop so the rest of the API keeps answering.
+    d = await run_in_threadpool(read_images, images, Date.fromisoformat(today) if today else Date.today())
     if d is None:
         raise HTTPException(status_code=502, detail="Claude couldn't read the screenshots (is ANTHROPIC_API_KEY set on the Pi?)")
     return _with_classes(conn, d)

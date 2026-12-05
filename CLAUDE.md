@@ -191,14 +191,14 @@ bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip 
 ## Screen time (screenshots)
 
 The iPhone gives a web app no Screen Time access, so each morning you add yesterday's Screen Time **Day view**
-screenshots (top + Most Used list). They're OCR'd **on the phone** (`lib/screen-ocr.ts`, Tesseract in the browser;
-the image never leaves it) and the words + boxes go to `POST /screen-time/parse`; `domains/screen_time/screenshot.py`
-reads the layout (biggest duration = total, category name above a duration = category, name left of a right-side
-duration = app/site, EN/ES/CA). No AI; "Read with Claude" (`/screen-time/read`, `vision.py`) is only a fallback.
-You check the draft, then `/screen-time/ingest` saves it (a manual total only changes the total). Apps are
-productive / neutral / distracting (`screen_app_class`, else `classes.BUILTIN`, else unsorted); the app and its
-website share `class_key`. Each day's split is stored on `screen_time` (`*_minutes`, re-split when a class changes) —
-metrics `screen_distracting` / `screen_productive`. Page: Health → Screen (`/health/screen`).
+screenshots (top + Most Used list, up to 4, picked together). **Claude reads them** (`/screen-time/read`,
+`domains/screen_time/vision.py`; the browser shrinks each to 1600 px first) and the draft shows that read's cost —
+on-phone OCR was tried and dropped (it misread real screenshots). You check the draft, then `/screen-time/ingest`
+saves it (a manual total only changes the total). Apps are productive / neutral / distracting (`screen_app_class`,
+else `classes.BUILTIN`, else unsorted); an app and its website share `class_key` (`screenshot.py`). Time the
+screenshots don't list (total − listed apps: deleted apps drop out of Screen Time) counts as **distracting**. Each
+day's split is stored on `screen_time` (`*_minutes`, re-split on API startup and when a class changes) — metrics
+`screen_distracting` / `screen_productive`. Page: Health → Screen (`/health/screen`).
 
 ## Key Directories
 

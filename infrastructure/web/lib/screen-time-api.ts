@@ -1,5 +1,3 @@
-import type { OcrPage } from "@/lib/screen-ocr";
-
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type ScreenClass = "productive" | "neutral" | "distracting";
@@ -40,16 +38,18 @@ export type ScreenDraft = {
   categories: { name: string; minutes: number }[];
   apps: DraftApp[];
   warnings: string[];
-  source: "ocr" | "claude";
+  source: "claude";
   existing: { total_minutes: number | null; source: string | null } | null;
-  /** What each screenshot gave (OCR drafts only). */
-  pages?: { words: number; total: boolean; apps: number; categories: number; date: string | null }[];
+  /** What this read cost (Claude's tokens at list price). */
+  cost_usd?: number | null;
 };
 
 export type ScreenAvg = {
   days_logged: number; days_split: number;
   total: number | null; pickups: number | null;
   productive: number | null; neutral: number | null; distracting: number | null; unsorted: number | null;
+  /** Part of distracting: time the screenshots didn't list (deleted apps). */
+  unlisted: number | null;
 };
 
 export type ScreenReportApp = {
@@ -90,6 +90,24 @@ async function get<T>(path: string): Promise<T> {
   return res.json();
 }
 
+/** Long edge to 1600 px, JPEG: Screen Time's text stays sharp and Claude bills the image at
+ *  ~1.5k tokens instead of ~4k for a full-resolution screenshot. */
+async function shrink(file: File, longEdge = 1600): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, longEdge / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.9));
+    return blob ?? file;
+  } catch {
+    return file;
+  }
+}
+
 function localToday(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -101,10 +119,9 @@ export const screenApi = {
   apps: () => get<ScreenAppEntry[]>("/apps"),
   setClass: (key: string, cls: ScreenClass | null) =>
     send<{ key: string; cls: ScreenClass | null }>(`/apps/${encodeURIComponent(key)}`, "PUT", { cls }),
-  parse: (pages: OcrPage[]) => send<ScreenDraft>("/parse", "POST", { pages, today: localToday() }),
-  readWithClaude: (files: File[]) => {
+  readWithClaude: async (files: File[]) => {
     const fd = new FormData();
-    files.forEach((f) => fd.append("files", f));
+    for (const f of files) fd.append("files", await shrink(f), "screenshot.jpg");
     fd.append("today", localToday());
     return send<ScreenDraft>("/read", "POST", fd);
   },

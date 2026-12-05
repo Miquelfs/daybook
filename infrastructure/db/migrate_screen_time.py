@@ -83,12 +83,13 @@ def ensure_extras(conn: sqlite3.Connection) -> None:
     missing = conn.execute("SELECT DISTINCT bundle_id, app_name FROM screen_app_usage WHERE class_key IS NULL").fetchall()
     if missing:
         from domains.screen_time.screenshot import class_key
-        from domains.screen_time.classes import resplit
         for bundle, name in missing:
             key = class_key(name or bundle.split(".")[-1].split(":")[-1])
             conn.execute("UPDATE screen_app_usage SET class_key = ?, kind = COALESCE(kind, 'app') "
                          "WHERE bundle_id = ? AND class_key IS NULL", (key, bundle))
-        resplit(conn)
+    # Cheap (one pass over the days with apps): keeps every day's split in step with the rules.
+    from domains.screen_time.classes import resplit
+    resplit(conn)
 
 
 if __name__ == "__main__":

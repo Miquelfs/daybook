@@ -19,6 +19,22 @@ log = logging.getLogger(__name__)
 
 MODEL = os.getenv("SCREEN_VISION_MODEL", "claude-opus-5-5")
 
+# $ per million tokens (input, output) — to show what each read cost.
+PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-opus-5": (5.0, 25.0), "claude-opus-4-8": (5.0, 25.0),
+          "claude-sonnet-5-5": (2.0, 10.0), "claude-sonnet-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
+
+
+def cost_usd(model: str, usage) -> float | None:
+    """Price of one call from its usage (cache reads at a tenth, writes at 1.25×)."""
+    price = PRICES.get(model) or next((v for k, v in PRICES.items() if model.startswith(k)), None)
+    if price is None or usage is None:
+        return None
+    inp = (getattr(usage, "input_tokens", 0) or 0) \
+        + 1.25 * (getattr(usage, "cache_creation_input_tokens", 0) or 0) \
+        + 0.1 * (getattr(usage, "cache_read_input_tokens", 0) or 0)
+    out = getattr(usage, "output_tokens", 0) or 0
+    return round((inp * price[0] + out * price[1]) / 1e6, 4)
+
 _SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -79,6 +95,10 @@ def read_images(images: list[bytes], today: date) -> dict | None:
     if resp.stop_reason != "end_turn":
         log.warning("screen time vision stopped early (%s)", resp.stop_reason)
         return None
+    usage = getattr(resp, "usage", None)
+    cost = cost_usd(getattr(resp, "model", MODEL) or MODEL, usage)
+    log.info("screen time vision: %s images, %s in / %s out tokens, $%s", len(images),
+             getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None), cost)
     raw = next((b.text for b in resp.content if b.type == "text"), "")
     try:
         data = json.loads(raw)
@@ -109,4 +129,6 @@ def read_images(images: list[bytes], today: date) -> dict | None:
         "apps": sorted(apps.values(), key=lambda a: -a["minutes"]),
         "warnings": [] if found else ["No date on the screenshot — assumed yesterday."],
         "source": "claude",
+        "cost_usd": cost,
+        "tokens": {"input": getattr(usage, "input_tokens", None), "output": getattr(usage, "output_tokens", None)},
     }

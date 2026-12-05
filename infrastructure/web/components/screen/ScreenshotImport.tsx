@@ -3,21 +3,19 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ImagePlus, Sparkles, X } from "lucide-react";
+import { AlertCircle, ImagePlus, X } from "lucide-react";
 import { Sheet, inputCls } from "@/components/plan/Sheet";
-import { ocrScreenshots, type OcrPage } from "@/lib/screen-ocr";
 import {
   fmtMin, screenApi, type DraftApp, type ScreenClass, type ScreenDraft,
 } from "@/lib/screen-time-api";
 import { ClassPicker } from "@/components/screen/ClassPicker";
 
-/** Screen Time screenshots → a draft you check → saved for the day they show.
- *  Read on the phone (no AI); "Read with Claude" only when the numbers don't add up. */
+/** Screen Time screenshots → Claude reads them → a draft you check → saved for the day they show.
+ *  Adding a screenshot later re-reads all of them together (one call, its cost shown). */
 export function ScreenshotImport({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
-  const [pages, setPages] = useState<OcrPage[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<ScreenDraft | null>(null);
@@ -38,30 +36,16 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
     setPickups(d.pickups != null ? String(d.pickups) : "");
   };
 
-  /** Read new screenshots and add them to the ones already read — the day is parsed from all of them. */
+  /** Read new screenshots together with the ones already picked. */
   const read = async (fs: File[]) => {
     if (input.current) input.current.value = "";     // so picking the same file again still fires
     if (!fs.length) return;
+    const all = [...files, ...fs].slice(0, 4);
     setError(null);
+    setBusy(all.length > 1 ? `Claude is reading ${all.length} screenshots…` : "Claude is reading the screenshot…");
     try {
-      const added = await ocrScreenshots(fs, setBusy);
-      const all = [...pages, ...added];
-      setFiles((xs) => [...xs, ...fs]);
-      setPages(all);
-      setBusy("Reading the numbers…");
-      load(await screenApi.parse(all));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't read the screenshot");
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const readWithClaude = async () => {
-    setError(null);
-    setBusy("Claude is reading the screenshots…");
-    try {
-      load(await screenApi.readWithClaude(files));
+      load(await screenApi.readWithClaude(all));
+      setFiles(all);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Claude couldn't read them");
     } finally {
@@ -114,8 +98,8 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
         <div className="space-y-3">
           <p className="text-xs text-[#71717A]">
             Settings → Screen Time → See All Activity → <span className="text-[#A1A1AA]">Day</span>, on yesterday.
-            Take one screenshot of the top (total + categories) and one or two of the Most Used list.
-            They&apos;re read on this phone; only the numbers go to the Pi.
+            Take one screenshot of the top (total + categories) and one or two of the Most Used list,
+            and pick them together. Claude reads them; you check the numbers before saving.
           </p>
           <button type="button" disabled={!!busy} onClick={() => input.current?.click()}
                   className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#F59E0B]/50 bg-[#F59E0B]/5 text-[#F59E0B] text-sm py-6 disabled:opacity-60">
@@ -125,19 +109,13 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
       ) : (
         <div className="space-y-4">
           <div className="flex items-start gap-2">
-            <ul className="flex-1 space-y-0.5 text-[11px] text-[#71717A]">
-              {(draft.pages ?? []).map((p, i) => (
-                <li key={i} className="tabular-nums">
-                  Screenshot {i + 1}: {p.words === 0 ? "no text read" : [
-                    p.date && "date", p.total && "total",
-                    p.categories > 0 && `${p.categories} categories`, p.apps > 0 && `${p.apps} apps`,
-                  ].filter(Boolean).join(" · ") || `${p.words} words, nothing recognised`}
-                </li>
-              ))}
-            </ul>
+            <p className="flex-1 text-[11px] text-[#71717A] tabular-nums">
+              {files.length} screenshot{files.length === 1 ? "" : "s"} read by Claude
+              {draft.cost_usd != null && <> · ${draft.cost_usd < 0.01 ? draft.cost_usd.toFixed(4) : draft.cost_usd.toFixed(3)}</>}
+            </p>
             <button type="button" disabled={!!busy} onClick={() => input.current?.click()}
                     className="shrink-0 inline-flex items-center gap-1 text-xs text-[#F59E0B] disabled:opacity-50">
-              <ImagePlus size={13} />Add screenshot
+              <ImagePlus size={13} />{files.length >= 4 ? "Max 4" : "Add screenshot"}
             </button>
           </div>
 
@@ -183,7 +161,7 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
             <div className="flex items-baseline justify-between mb-1.5">
               <p className="text-[10px] text-[#52525B] uppercase tracking-widest">Apps &amp; sites</p>
               <p className="text-[10px] text-[#52525B] tabular-nums">
-                {fmtMin(listed)} listed{total > 0 && listed < total ? ` · ${fmtMin(total - listed)} other` : ""}
+                {fmtMin(listed)} listed
               </p>
             </div>
             <ul className="divide-y divide-[#18181B] bg-[#18181B]/40 rounded-xl">
@@ -216,10 +194,9 @@ export function ScreenshotImport({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="flex items-center gap-3">
-            <button type="button" onClick={readWithClaude} disabled={!!busy}
-                    className="inline-flex items-center gap-1 text-xs text-[#71717A] hover:text-[#A1A1AA] disabled:opacity-50">
-              <Sparkles size={12} />Numbers off? Read with Claude
-            </button>
+            <p className="text-[10px] text-[#52525B]">
+              {total > listed + 0.5 ? `${fmtMin(total - listed)} not listed (deleted apps) counts as distracting.` : ""}
+            </p>
             <button type="button" onClick={save} disabled={!!busy || total <= 0}
                     className="ml-auto text-xs bg-[#F59E0B]/10 border border-[#F59E0B]/30 text-[#F59E0B] hover:bg-[#F59E0B]/20 rounded-lg px-3 py-1.5 disabled:opacity-40">
               {busy ?? "Save"}

@@ -186,9 +186,10 @@ export default function ScreenPage() {
                 <SplitBar className="h-2" split={{ productive: avg.productive ?? 0, neutral: avg.neutral ?? 0,
                                                   distracting: avg.distracting ?? 0, unsorted: avg.unsorted ?? 0 }} />
                 <SplitStats avg={avg} prev={report.prev} />
-                {(avg.unsorted ?? 0) > 0 && (
+                {((avg.unlisted ?? 0) >= 1 || (avg.unsorted ?? 0) >= 1) && (
                   <p className="text-xs text-[#52525B]">
-                    {fmtMin(avg.unsorted)}/day unsorted — apps not placed yet plus time the screenshots didn&apos;t list.
+                    {(avg.unlisted ?? 0) >= 1 && <>Distracting includes {fmtMin(avg.unlisted)}/day the screenshots don&apos;t list (deleted apps). </>}
+                    {(avg.unsorted ?? 0) >= 1 && <>{fmtMin(avg.unsorted)}/day in apps not placed yet.</>}
                   </p>
                 )}
               </div>

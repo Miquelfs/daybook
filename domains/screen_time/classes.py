@@ -2,7 +2,7 @@
 Productive / neutral / distracting — what each app's minutes count as.
 
 Your pick (`screen_app_class`) wins; otherwise a built-in default for common apps; otherwise the app
-is *unsorted* until you place it. Keys come from `screenshot.class_key`, so "Instagram" and
+is *unsorted* until you place it. Time the screenshots don't list (deleted apps) counts as distracting. Keys come from `screenshot.class_key`, so "Instagram" and
 "instagram.com" are one thing. Each day's split is stored on `screen_time` (productive / neutral /
 distracting / unsorted minutes) so trends, correlations and plan metrics read plain columns; picking
 a class re-splits every day that app appears on.
@@ -66,7 +66,9 @@ def resplit(conn: sqlite3.Connection, dates: list[str] | None = None) -> int:
             split[effective(stored.get(k), k)] += minutes or 0
         listed = sum(split.values())
         total = row[0] or listed
-        split[None] += max(0.0, total - listed)       # what the screenshots didn't list
+        # Time the screenshots don't list is apps since deleted (Screen Time drops them) — the
+        # Instagram you uninstalled to stop using. It counts as distracting.
+        split["distracting"] += max(0.0, total - listed)
         conn.execute("""UPDATE screen_time SET productive_minutes = ?, neutral_minutes = ?,
                         distracting_minutes = ?, unsorted_minutes = ? WHERE date = ?""",
                      (round(split["productive"], 1), round(split["neutral"], 1),
