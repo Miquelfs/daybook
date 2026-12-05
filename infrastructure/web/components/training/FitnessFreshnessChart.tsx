@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import { format, parseISO } from "date-fns";
 import { Skeleton } from "@/components/ui/kit";
+import { loadTssLabel, type LoadTss } from "@/lib/load-tss";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -27,7 +28,7 @@ type LoadRow = {
   tsb: number;
   ramp_rate: number;
   warning: string | null;
-  activities?: { id: string; activity_type: string; name: string; start_time: string; training_stress_score: number }[];
+  activities?: ({ id: string; activity_type: string; name: string; start_time: string; training_stress_score: number } & LoadTss)[];
 };
 
 const RANGES = [
@@ -278,7 +279,7 @@ export default function FitnessFreshnessChart() {
                 {focusDay.activities.map((a) => (
                   <a key={a.id} href={`/activity/${a.id}`} className="flex items-center justify-between text-xs hover:text-white transition-colors">
                     <span className="text-zinc-300 capitalize">{a.activity_type} — {a.name}</span>
-                    <span className="text-zinc-500">{a.training_stress_score ? `${Math.round(a.training_stress_score)} TSS` : ""}</span>
+                    <span className="text-zinc-500">{loadTssLabel(a) ?? ""}</span>
                   </a>
                 ))}
               </div>

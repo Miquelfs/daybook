@@ -247,6 +247,24 @@ def training_summary(conn: DB, days: int = Query(30), start: Optional[str] = Que
     }
 
 
+def _with_load_tss(r: dict) -> dict:
+    """The TSS this activity adds to fitness / fatigue, as the load model counts it
+    (compute_training_load: Garmin's power TSS, else Daybook's heart-rate TSS, else an estimate
+    from duration and average HR). Strava-only activities aren't in the load."""
+    from domains.health.compute_training_load import _estimate_tss
+    if r.get("source") not in ("garmin", "coll"):
+        r["load_tss"], r["load_source"] = None, None
+    elif (r.get("training_stress_score") or 0) > 0:
+        r["load_tss"], r["load_source"] = r["training_stress_score"], "power"
+    elif (r.get("hr_tss") or 0) > 0:
+        r["load_tss"], r["load_source"] = r["hr_tss"], "hr"
+    elif (r.get("duration_seconds") or 0) > 0:
+        r["load_tss"], r["load_source"] = round(_estimate_tss(r["duration_seconds"], r.get("avg_heart_rate")), 1), "estimate"
+    else:
+        r["load_tss"], r["load_source"] = None, None
+    return r
+
+
 @router.get("/activities")
 def list_activities(
     conn: DB,
@@ -295,6 +313,8 @@ def list_activities(
     temp_col = ("(SELECT json_extract(w.result_json, '$.temp.avg') FROM activity_wind w WHERE w.activity_id = activities.id)"
                 if has_wind else "NULL")
 
+    hr_tss_col = ("(SELECT ad.hr_tss FROM activity_detail ad WHERE ad.activity_id = activities.id)"
+                  if _table_exists(conn, "activity_detail") else "NULL")
     rows = conn.execute(
         f"""
         SELECT
@@ -305,7 +325,8 @@ def list_activities(
             avg_speed_mps, avg_power_watts, calories,
             training_stress_score, strava_id,
             CASE WHEN polyline IS NOT NULL THEN 1 ELSE 0 END AS has_polyline,
-            {temp_col} AS temp_c
+            {temp_col} AS temp_c,
+            {hr_tss_col} AS hr_tss
         FROM activities
         WHERE {where}
         ORDER BY date DESC, start_time DESC
@@ -314,7 +335,7 @@ def list_activities(
         (*params, limit, offset),
     ).fetchall()
 
-    return [dict(r) for r in rows]
+    return [_with_load_tss(dict(r)) for r in rows]
 
 
 # ─── CTL / ATL / TSB (Fitness & Freshness) ──────────────────────────────────
@@ -393,15 +414,17 @@ def fitness_summary(conn: DB):
 @router.get("/load/{date_str}/activities")
 def load_day_activities(conn: DB, date_str: str):
     """Activities contributing to a specific day's TSS — for click-through on F&F chart."""
+    hr_tss_col = ("(SELECT ad.hr_tss FROM activity_detail ad WHERE ad.activity_id = activities.id)"
+                  if _table_exists(conn, "activity_detail") else "NULL")
     acts = conn.execute(
-        f"""SELECT id, activity_type, name, start_time,
-                   training_stress_score, distance_meters, duration_seconds
+        f"""SELECT id, source, activity_type, name, start_time, avg_heart_rate,
+                   training_stress_score, distance_meters, duration_seconds, {hr_tss_col} AS hr_tss
             FROM activities
             WHERE date=? {_DEDUP}
             ORDER BY start_time""",
         (date_str,)
     ).fetchall()
-    return [dict(a) for a in acts]
+    return [_with_load_tss(dict(a)) for a in acts]
 
 
 # ─── Relative Effort band ────────────────────────────────────────────────────
@@ -409,10 +432,10 @@ def load_day_activities(conn: DB, date_str: str):
 @router.get("/relative-effort")
 def relative_effort(
     conn: DB,
-    range: int = Query(12),  # weeks
+    weeks: int = Query(12, alias="range"),  # not named `range`: that shadowed range() below and 500'd every call
 ):
     """Weekly relative effort + 3-week rolling band."""
-    weeks_back = range + 3  # need 3 extra weeks for band seed
+    weeks_back = weeks + 3  # need 3 extra weeks for band seed
     start = (date.today() - timedelta(weeks=weeks_back)).isoformat()
 
     # Garmin's own activity load, else Daybook's computed relative effort — only columns that exist on this DB,

@@ -23,6 +23,11 @@ import { SPORT_COLORS, activityTypeLabel, sportOf, usesElapsed } from "@/lib/spo
 import { ColSign, hms, ordinal } from "@/components/training/ColSign";
 import { ActivityRouteReview } from "@/components/omyra/coll/RideReview";
 
+/** The TSS that counts toward fitness / fatigue: Garmin's power TSS, else Daybook's heart-rate TSS. */
+function tssOf(a: { training_stress_score: number | null; computed?: { hr_tss: number | null } | null }): number | null {
+  return a.training_stress_score || a.computed?.hr_tss || null;
+}
+
 /** A ride Coll recorded on one of its routes → that route on the Coll tab. */
 function collRoute(a: ActivityDetail): { label: string; href: string } | null {
   if (a.source !== "coll" || !a.raw_payload) return null;
@@ -319,7 +324,7 @@ export default async function ActivityPage({ params }: Props) {
         chips={[
           hasDistance && activity.calories ? `${activity.calories} kcal` : null,
           hasDistance && activity.avg_heart_rate ? `♥ ${activity.avg_heart_rate} bpm avg` : null,
-          activity.training_stress_score ? `${Math.round(activity.training_stress_score)} TSS` : null,
+          tssOf(activity) ? `${Math.round(tssOf(activity)!)} TSS` : null,
           activity.computed?.garmin_aerobic_te != null
             ? `Training effect ${activity.computed.garmin_aerobic_te.toFixed(1)}${activity.computed.garmin_anaerobic_te != null ? ` / ${activity.computed.garmin_anaerobic_te.toFixed(1)}` : ""}`
             : null,
@@ -434,7 +439,8 @@ export default async function ActivityPage({ params }: Props) {
               <StatBlock label="Max HR" value={activity.max_heart_rate ? `${activity.max_heart_rate} bpm` : null} />
               <StatBlock label="Power" value={activity.avg_power_watts ? `${activity.avg_power_watts} W` : null} />
               <StatBlock label="Calories" value={activity.calories ? `${activity.calories} kcal` : null} />
-              <StatBlock label="Load" value={activity.training_stress_score ? `${Math.round(activity.training_stress_score)} TSS` : null} />
+              <StatBlock label={activity.training_stress_score ? "Load" : "Load (heart rate)"}
+                         value={tssOf(activity) ? `${Math.round(tssOf(activity)!)} TSS` : null} />
               <StatBlock label="Elapsed" value={activity.duration_seconds && activity.moving_time_seconds && activity.duration_seconds - activity.moving_time_seconds > 120 ? fmtDuration(activity.duration_seconds) : null} />
             </div>
             <p className="text-xs text-[#71717A] mt-4">

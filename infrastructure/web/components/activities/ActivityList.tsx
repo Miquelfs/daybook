@@ -8,10 +8,11 @@ import { ActionButton, Empty, Hero, Panel, Pill, Skeleton } from "@/components/u
 import { activityIcon } from "@/lib/api";
 import { FAMILY_LABEL, SPORT_COLORS, sportFamily, sportOf, type SportFamily } from "@/lib/sport";
 import { localISODate } from "@/lib/dates";
+import { loadTssLabel, type LoadTss } from "@/lib/load-tss";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-interface Row {
+interface Row extends LoadTss {
   id: string; date: string; source: string; activity_type: string | null; name: string | null; start_time: string | null;
   duration_seconds: number | null; moving_time_seconds: number | null; distance_meters: number | null;
   elevation_gain_meters: number | null; avg_heart_rate: number | null; max_heart_rate: number | null;
@@ -131,7 +132,7 @@ function ActivityLine({ r, ref_, mark, picking, picked, onPick }: {
         </p>
       </div>
       <div className="shrink-0 text-right">
-        <p className="text-sm font-semibold tabular-nums">{pace(r) ?? (r.training_stress_score ? `${Math.round(r.training_stress_score)} TSS` : "")}</p>
+        <p className="text-sm font-semibold tabular-nums">{pace(r) ?? loadTssLabel(r) ?? ""}</p>
         {ref_ && ref_.id !== r.id && <Diff r={r} ref_={ref_} />}
       </div>
     </>
@@ -159,7 +160,7 @@ function CompareTable({ rows, onClose, onRemove }: { rows: Row[]; onClose: () =>
     { label: "Power", v: (r) => r.avg_power_watts, fmt: (r) => r.avg_power_watts ? `${r.avg_power_watts} W` : null, better: "high" },
     { label: "Speed per beat", v: (r) => speed(r) && r.avg_heart_rate ? (speed(r) * 3600) / r.avg_heart_rate : null,
       fmt: (r) => speed(r) && r.avg_heart_rate ? `${((speed(r) * 3600) / r.avg_heart_rate).toFixed(1)} m/beat` : null, better: "high" },
-    { label: "Load", v: (r) => r.training_stress_score, fmt: (r) => r.training_stress_score ? `${Math.round(r.training_stress_score)} TSS` : null },
+    { label: "Load", v: (r) => r.load_tss ?? r.training_stress_score, fmt: (r) => loadTssLabel(r) },
     { label: "Temperature", v: (r) => r.temp_c, fmt: (r) => r.temp_c != null ? `${Math.round(r.temp_c)}°C` : null },
     { label: "Calories", v: (r) => r.calories, fmt: (r) => r.calories ? `${r.calories} kcal` : null },
   ];

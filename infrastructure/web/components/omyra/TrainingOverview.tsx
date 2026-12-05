@@ -13,6 +13,7 @@ import { activityIcon, fmtDuration, fmtDistance } from "@/lib/api";
 import { SPORT_COLORS, sportOf } from "@/lib/sport";
 import { GoalRings } from "@/components/training/GoalRings";
 import { localISODate } from "@/lib/dates";
+import { loadTssLabel, loadTssTitle, type LoadTss } from "@/lib/load-tss";
 import { LoadExplainer, useFitnessSummary } from "@/components/activity/TrainingImpactCard";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -30,7 +31,7 @@ type Act = {
   duration_seconds: number | null; moving_time_seconds: number | null; distance_meters: number | null;
   elevation_gain_meters: number | null; avg_heart_rate: number | null; avg_speed_mps: number | null;
   training_stress_score: number | null;
-};
+} & LoadTss;
 type LoadRow = { date: string; ctl: number | null; atl: number | null; tsb: number | null; daily_tss: number };
 type EffortRef = { activity_id: string; date: string; value: number } | null;
 type EffortBest = { kind: "dist" | "power"; key: number; label: string; all_time: EffortRef; this_year: EffortRef; last_90d: EffortRef };
@@ -169,6 +170,21 @@ function RaceBanner({ onOpenRace }: { onOpenRace: () => void }) {
 }
 
 // ── form now ─────────────────────────────────────────────────────────────────
+/** The day under the cursor: fitness, fatigue and form (themed classes, so it reads on paper too). */
+function FitnessTip({ active, payload }: { active?: boolean; payload?: { payload: LoadRow }[] }) {
+  const r = active ? payload?.[0]?.payload : undefined;
+  if (!r || r.ctl == null) return null;
+  const form = r.ctl - (r.atl ?? 0);
+  return (
+    <div className="rounded-lg border border-[#27272A] bg-[#0D0D0F] px-3 py-2 text-xs tabular-nums">
+      <p className="text-[#A1A1AA] mb-0.5">{format(parseISO(r.date), "EEE d MMM")}</p>
+      <p>Fitness <span className="font-semibold">{Math.round(r.ctl)}</span></p>
+      {r.atl != null && <p className="text-[#71717A]">Fatigue {Math.round(r.atl)} · form {form > 0 ? "+" : ""}{Math.round(form)}</p>}
+      {r.daily_tss > 0 && <p className="text-[#71717A]">Load that day {Math.round(r.daily_tss)} TSS</p>}
+    </div>
+  );
+}
+
 function FormCard() {
   const { data } = useQuery<LoadRow[]>({ queryKey: ["training-load-42"], queryFn: () => json(`${BASE}/training/load?range=42`) });
   const rows = (Array.isArray(data) ? data : []).filter((r) => r.ctl != null);
@@ -205,8 +221,9 @@ function FormCard() {
         <div className="mt-3 -mx-1">
           <ResponsiveContainer width="100%" height={70}>
             <AreaChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
-              <Tooltip {...TIP} formatter={(v) => [Math.round(Number(v)), "Fitness"]}
-                       labelFormatter={(d) => format(parseISO(String(d)), "d MMM")} />
+              {/* hidden axis: without it the tooltip's label is the row index ("1 Jan" for every point) */}
+              <XAxis dataKey="date" hide />
+              <Tooltip content={<FitnessTip />} cursor={{ stroke: "var(--viz-axis)", strokeDasharray: "3 3" }} />
               <Area type="monotone" dataKey="ctl" stroke="var(--viz-spd)" fill="var(--viz-spd)" fillOpacity={0.12}
                     strokeWidth={2} dot={false} isAnimationActive={false} />
             </AreaChart>
@@ -445,9 +462,9 @@ function ActivityRow({ a }: { a: Act }) {
           {a.elevation_gain_meters && a.elevation_gain_meters > 50 ? ` · ↑${Math.round(a.elevation_gain_meters)} m` : ""}
         </p>
       </div>
-      {a.training_stress_score ? (
-        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#18181B] text-[#A1A1AA] tabular-nums shrink-0">
-          {Math.round(a.training_stress_score)} TSS
+      {loadTssLabel(a) ? (
+        <span title={loadTssTitle(a)} className="text-[10px] px-1.5 py-0.5 rounded bg-[#18181B] text-[#A1A1AA] tabular-nums shrink-0">
+          {loadTssLabel(a)}
         </span>
       ) : null}
       <ChevronRight size={14} className="text-[#3F3F46] shrink-0" />
