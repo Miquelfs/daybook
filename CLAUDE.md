@@ -191,7 +191,7 @@ bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip 
 ## Screen time (screenshots)
 
 The iPhone gives a web app no Screen Time access, so each morning you add yesterday's Screen Time **Day view**
-screenshots (top + Most Used list, up to 4, picked together). **Claude reads them** (`/screen-time/read`,
+screenshots (top + Most Used list, up to 4, picked together). **Claude Haiku reads them** (`SCREEN_VISION_MODEL`) (`/screen-time/read`,
 `domains/screen_time/vision.py`; the browser shrinks each to 1600 px first) and the draft shows that read's cost —
 on-phone OCR was tried and dropped (it misread real screenshots). You check the draft, then `/screen-time/ingest`
 saves it (a manual total only changes the total). Apps are productive / neutral / distracting (`screen_app_class`,

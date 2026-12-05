@@ -17,7 +17,8 @@ from domains.screen_time.screenshot import CATEGORIES, class_key, is_site, usage
 
 log = logging.getLogger(__name__)
 
-MODEL = os.getenv("SCREEN_VISION_MODEL", "claude-opus-5-5")
+# Haiku: the user's pick — a read costs ~0.1–0.2 ¢ (Opus was ~5 ¢). Override in .env if it misreads.
+MODEL = os.getenv("SCREEN_VISION_MODEL", "claude-haiku-5-5")
 
 # $ per million tokens (input, output) — to show what each read cost.
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-opus-5": (5.0, 25.0), "claude-opus-4-8": (5.0, 25.0),
@@ -82,8 +83,10 @@ def read_images(images: list[bytes], today: date) -> dict | None:
         "as their domain). Use null for anything not visible; never estimate a number that isn't shown.")})
     try:
         from domains.money.receipt_vision import create
-        resp = create(
-            anthropic.Anthropic(),
+        client = anthropic.Anthropic()
+        # Haiku has no server-side refusal fallback: call it plainly instead of a 400 and a retry.
+        call = client.messages.create if MODEL.startswith("claude-haiku") else (lambda **kw: create(client, **kw))
+        resp = call(
             model=MODEL,
             max_tokens=16000,
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": _SCHEMA}},
