@@ -116,7 +116,7 @@ const RACE_TYPE_LABELS: Record<string, string> = {
   half_marathon: "Half Marathon", marathon: "Marathon",
   olympic_tri: "Olympic Triathlon", half_ironman: "Half Ironman 70.3",
   ironman: "Full Ironman 140.6", gran_fondo_100: "Gran Fondo 100km", gran_fondo_160: "Gran Fondo 160km",
-  mallorca_312: "Mallorca 312",
+  mallorca_312: "Mallorca 312", palma_marathon: "Palma Marathon",
 };
 const RPE_LABELS: Record<number, string> = {
   1: "Very easy", 2: "Easy", 3: "Moderate easy", 4: "Moderate",
@@ -1066,6 +1066,7 @@ const RACE_TYPES = [
   { key: "half_ironman",   label: "Half Ironman 70.3",  variants: ["balanced", "polarized"] },
   { key: "olympic_tri",    label: "Olympic Tri",        variants: ["balanced"] },
   { key: "mallorca_312",   label: "Mallorca 312 (312km · 4,750m)", variants: ["balanced"] },
+  { key: "palma_marathon", label: "Palma Marathon (25 wk, after the 312)", variants: ["balanced"] },
   { key: "gran_fondo_160", label: "Gran Fondo 160km",   variants: ["balanced"] },
   { key: "gran_fondo_100", label: "Gran Fondo 100km",   variants: ["balanced"] },
 ];

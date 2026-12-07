@@ -111,8 +111,18 @@ def backfill(conn, dry_run: bool = False):
     # backfill value). Use a sane 1:45/100m default until a CSS test refines it.
     swim_css = _swim_css_s_100m(conn) or 105
 
+    # A run threshold from a test (race / 1 km TT / drift) beats 90 % of the year's max HR — one
+    # optical-sensor spike (an easy run "peaking" at 203) would otherwise lift every zone.
+    hr_zones.ensure_columns(conn)
+    try:
+        tested = conn.execute("SELECT 1 FROM benchmark_results WHERE sport='run' LIMIT 1").fetchone()
+    except Exception:                                   # noqa: BLE001
+        tested = None
+    run_thr_hr = (_prev(conn, "run", "threshold_hr") if tested else None) or round(max_hr * 0.90)
+    run_aet = _prev(conn, "run", "aerobic_hr") if tested else None
+
     rows = [
-        {"sport": "run",  "max_hr": max_hr, "threshold_hr": round(max_hr * 0.90),
+        {"sport": "run",  "max_hr": max_hr, "threshold_hr": run_thr_hr, "aerobic_hr": run_aet,
          "ftp_w": None, "threshold_pace_s_per_km": run_thr, "css_pace_s_per_100m": None},
         {"sport": "ride", "max_hr": max_hr, "threshold_hr": round(max_hr * 0.85),
          "ftp_w": None, "threshold_pace_s_per_km": ride_ref, "css_pace_s_per_100m": None},
@@ -129,11 +139,12 @@ def backfill(conn, dry_run: bool = False):
         conn.execute(
             """INSERT OR REPLACE INTO athlete_zones
                (valid_from, sport, max_hr, threshold_hr, ftp_w,
-                threshold_pace_s_per_km, css_pace_s_per_100m, zones_json)
-               VALUES (?,?,?,?,?,?,?,?)""",
+                threshold_pace_s_per_km, css_pace_s_per_100m, zones_json, aerobic_hr)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
             (today, z["sport"], z["max_hr"], z["threshold_hr"], z["ftp_w"],
              z["threshold_pace_s_per_km"], z["css_pace_s_per_100m"],
-             hr_zones.zones_json(z["sport"], z["threshold_hr"], z["max_hr"])),
+             hr_zones.zones_json(z["sport"], z["threshold_hr"], z["max_hr"], z.get("aerobic_hr")),
+             z.get("aerobic_hr")),
         )
 
     if not dry_run:

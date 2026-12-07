@@ -10,6 +10,7 @@ from domains.training.plan_templates.ironman_polarized import IRONMAN_POLARIZED_
 from domains.training.plan_templates.cycling_gran_fondo_100 import CYCLING_GRAN_FONDO_100_TEMPLATE
 from domains.training.plan_templates.cycling_gran_fondo_160 import CYCLING_GRAN_FONDO_160_TEMPLATE
 from domains.training.plan_templates.mallorca_312 import MALLORCA_312_TEMPLATE
+from domains.training.plan_templates.palma_marathon import PALMA_MARATHON_TEMPLATE
 
 TEMPLATES = {
     "half_marathon_balanced":   RUNNING_HALF_MARATHON_BALANCED_TEMPLATE,
@@ -24,6 +25,7 @@ TEMPLATES = {
     "gran_fondo_100":           CYCLING_GRAN_FONDO_100_TEMPLATE,
     "gran_fondo_160":           CYCLING_GRAN_FONDO_160_TEMPLATE,
     "mallorca_312":             MALLORCA_312_TEMPLATE,
+    "palma_marathon":           PALMA_MARATHON_TEMPLATE,
 }
 
 RACE_TYPE_WEEKS = {
@@ -35,6 +37,7 @@ RACE_TYPE_WEEKS = {
     "gran_fondo_100": 12,
     "gran_fondo_160": 16,
     "mallorca_312":   27,
+    "palma_marathon": 25,
 }
 
 RACE_TYPE_VARIANTS = {
@@ -46,6 +49,7 @@ RACE_TYPE_VARIANTS = {
     "gran_fondo_100": ["balanced"],
     "gran_fondo_160": ["balanced"],
     "mallorca_312":   ["balanced"],
+    "palma_marathon": ["balanced"],
 }
 
 RACE_TYPE_DISCIPLINES = {
@@ -57,10 +61,11 @@ RACE_TYPE_DISCIPLINES = {
     "gran_fondo_100": ["ride"],
     "gran_fondo_160": ["ride"],
     "mallorca_312":   ["ride"],
+    "palma_marathon": ["run", "ride"],
 }
 
 
 def get_template_key(race_type: str, variant: str) -> str:
-    if race_type in ("olympic_tri", "gran_fondo_100", "gran_fondo_160", "mallorca_312"):
+    if race_type in ("olympic_tri", "gran_fondo_100", "gran_fondo_160", "mallorca_312", "palma_marathon"):
         return race_type
     return f"{race_type}_{variant}"

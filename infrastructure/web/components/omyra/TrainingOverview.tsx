@@ -81,12 +81,14 @@ function Panel({ children, className = "" }: { children: React.ReactNode; classN
 // ── Mallorca 312 banner ──────────────────────────────────────────────────────
 function RaceBanner({ onOpenRace }: { onOpenRace: () => void }) {
   const today = localISODate();
-  const { data: goals } = useQuery<{ id: number; race_type: string }[]>({
+  const { data: goals } = useQuery<{ id: number; race_type: string; race_date?: string }[]>({
     queryKey: ["omyra-goals-active"],
     queryFn: () => json(`${BASE}/race-plans/goals?status=active`),
   });
   const list = Array.isArray(goals) ? goals : [];
-  const goal = list.find((g) => g.race_type === "mallorca_312") ?? list[0];
+  // the next race: the nearest upcoming goal (the 312 until it's run, then the marathon)
+  const goal = [...list].sort((a, b) => (a.race_date ?? "").localeCompare(b.race_date ?? ""))
+    .find((g) => (g.race_date ?? "") >= today) ?? list[0];
   const { data: ov } = useQuery<Overview>({
     queryKey: ["race-overview", goal?.id],
     queryFn: () => json(`${BASE}/race-plans/goals/${goal!.id}/overview`),

@@ -89,6 +89,12 @@ def paces(conn, race_type: str) -> dict:
 # so a new threshold reaches every session already in the plan.
 
 RACE_TOKEN = re.compile(r"\{pace:race:(\w+)\}")
+# A goal pace is fixed by the goal, not by today's threshold: {pace:s:277} = 4:37/km (marathon in 3:15)
+GOAL_TOKEN = re.compile(r"\{pace:s:(\d+)\}")
+
+
+def goal_token(seconds_per_km: float) -> str:
+    return "{pace:s:%d}" % round(seconds_per_km)
 _STORED_PACE = re.compile(r"(?:~\s*)?\d{1,2}:\d{2}/km")
 
 
@@ -103,7 +109,17 @@ def race_pace_s(threshold_s: float, race_type: str) -> float:
 def render_cue(cue: str | None, threshold_s: float) -> str | None:
     if not cue or "{pace:" not in cue:
         return cue
+    cue = GOAL_TOKEN.sub(lambda m: fmt_pace(float(m.group(1))), cue)
     return RACE_TOKEN.sub(lambda m: fmt_pace(race_pace_s(threshold_s, m.group(1))), cue)
+
+
+def token_pace_s(cue: str | None, threshold_s: float | None) -> float | None:
+    """The pace a step's cue pins it to: a goal pace, else a race pace from the threshold."""
+    m = GOAL_TOKEN.search(cue or "")
+    if m:
+        return float(m.group(1))
+    m = RACE_TOKEN.search(cue or "")
+    return race_pace_s(threshold_s, m.group(1)) if m and threshold_s else None
 
 
 def render_structure(structure, conn) -> list | None:

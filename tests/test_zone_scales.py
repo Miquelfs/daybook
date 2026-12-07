@@ -105,9 +105,19 @@ class HrZonesTest(unittest.TestCase):
     def test_threshold_zones(self):
         from domains.training import hr_zones
         z = {b["name"]: (b["min_hr"], b["max_hr"]) for b in hr_zones.bands("run", 183, 203)}
-        self.assertEqual(z["Z2"], (148, 165))        # the whole easy range, not a 7-beat slot
+        self.assertEqual(z["Z2"], (146, 156))        # research "zone 2": 80–85 % of threshold, under the AeT
+        self.assertEqual(z["Z3"], (156, 174))        # the old Z2 top (156–164) is tempo / grey zone
         self.assertEqual(z["Z5"][0], 183)            # threshold is the top of Z4, not inside Z5
         self.assertEqual(hr_zones.bands("run", None, 203)[1], {"name": "Z2", "min_hr": 132, "max_hr": 152})
+
+    def test_aerobic_threshold_ends_z2(self):
+        from domains.training import hr_zones
+        z = {b["name"]: (b["min_hr"], b["max_hr"]) for b in hr_zones.bands("run", 181, 203, aerobic_hr=152)}
+        self.assertEqual(z["Z2"], (145, 153))        # up to and including the measured 152
+        self.assertEqual(z["Z3"][0], 153)
+        low = {b["name"]: (b["min_hr"], b["max_hr"]) for b in hr_zones.bands("run", 181, 203, aerobic_hr=140)}
+        self.assertEqual(low["Z2"], (133, 141))      # a low AeT still leaves an 8-beat Z2
+        self.assertEqual(hr_zones.bands("ride", 168, 203, aerobic_hr=140), hr_zones.bands("ride", 168, 203))
 
     def test_watch_targets_match_the_graded_zones(self):
         import json
@@ -120,7 +130,7 @@ class HrZonesTest(unittest.TestCase):
             for zone, (lo, hi) in tg[key].items():
                 self.assertGreaterEqual(lo, stored[zone]["min_hr"], (sport, zone))
                 self.assertLessEqual(hi, min(stored[zone]["max_hr"], 203), (sport, zone))
-        self.assertEqual(tg["run_hr"]["Z2"], (148, 164))
+        self.assertEqual(tg["run_hr"]["Z2"], (146, 155))
         self.assertEqual(hr_zones.watch_targets(hr_zones.bands("run", 183, 203), 203)["Z5"], (183, 203))
 
 

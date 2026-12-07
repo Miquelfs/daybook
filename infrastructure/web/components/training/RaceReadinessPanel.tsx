@@ -68,6 +68,7 @@ const RACE_TARGETS: Record<string, Targets> = {
   "10k":             { run_km: 10,   label: "10K" },
   "half_marathon":   { run_km: 21.1, label: "Half Marathon" },
   "marathon":        { run_km: 42.2, label: "Marathon" },
+  "palma_marathon":  { run_km: 34,   label: "Palma Marathon" },
   "triathlon_olympic": { swim_km: 1.5, bike_km: 40,  run_km: 10,   label: "Olympic Tri" },
   "half_ironman":    { swim_km: 1.9, bike_km: 90,  run_km: 21.1, label: "Half Ironman" },
   "ironman":         { swim_km: 3.8, bike_km: 180, run_km: 42.2, label: "Ironman" },

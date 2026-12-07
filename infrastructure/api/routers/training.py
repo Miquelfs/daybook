@@ -1397,6 +1397,7 @@ def _zone_row_out(row: sqlite3.Row) -> dict:
         "ftp_w": row["ftp_w"],
         "threshold_pace_s_per_km": row["threshold_pace_s_per_km"],
         "css_pace_s_per_100m": row["css_pace_s_per_100m"],
+        "aerobic_hr": row["aerobic_hr"] if "aerobic_hr" in row.keys() else None,
         "zones": zones,
         "source": "placeholder" if row["valid_from"] == _PLACEHOLDER_VALID_FROM else "derived",
     }
@@ -1421,6 +1422,7 @@ class ZonePut(BaseModel):
     ftp_w: Optional[float] = None
     threshold_pace_s_per_km: Optional[float] = None
     css_pace_s_per_100m: Optional[float] = None
+    aerobic_hr: Optional[int] = None          # run: aerobic threshold (drift test); 0 clears it
 
 
 from domains.training import hr_zones
@@ -1434,6 +1436,7 @@ def put_athlete_zones(sport: str, body: ZonePut, conn: DB):
     """
     if sport not in ("run", "ride", "swim"):
         raise HTTPException(status_code=422, detail="sport must be run|ride|swim")
+    hr_zones.ensure_columns(conn)
     prev = conn.execute(
         "SELECT * FROM athlete_zones WHERE sport=? ORDER BY valid_from DESC LIMIT 1", (sport,)
     ).fetchone()
@@ -1448,14 +1451,16 @@ def put_athlete_zones(sport: str, body: ZonePut, conn: DB):
     ftp_w = pick("ftp_w", body.ftp_w)
     thr_pace = pick("threshold_pace_s_per_km", body.threshold_pace_s_per_km)
     css = pick("css_pace_s_per_100m", body.css_pace_s_per_100m)
+    aet = pick("aerobic_hr", body.aerobic_hr) or None
 
     today = date.today().isoformat()
     conn.execute(
         """INSERT OR REPLACE INTO athlete_zones
            (valid_from, sport, max_hr, threshold_hr, ftp_w,
-            threshold_pace_s_per_km, css_pace_s_per_100m, zones_json)
-           VALUES (?,?,?,?,?,?,?,?)""",
-        (today, sport, max_hr, threshold_hr, ftp_w, thr_pace, css, hr_zones.zones_json(sport, threshold_hr, max_hr)),
+            threshold_pace_s_per_km, css_pace_s_per_100m, zones_json, aerobic_hr)
+           VALUES (?,?,?,?,?,?,?,?,?)""",
+        (today, sport, max_hr, threshold_hr, ftp_w, thr_pace, css,
+         hr_zones.zones_json(sport, threshold_hr, max_hr, aet), aet),
     )
     conn.commit()
     row = conn.execute(

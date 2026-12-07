@@ -18,7 +18,7 @@ from datetime import date, timedelta
 
 # Race-day fitness (CTL) to aim for, by race type.
 TARGET_CTL = {
-    "mallorca_312": 70, "ironman": 85, "half_ironman": 70, "marathon": 55,
+    "mallorca_312": 70, "palma_marathon": 60, "ironman": 85, "half_ironman": 70, "marathon": 55,
     "half_marathon": 45, "olympic_triathlon": 55, "sprint_triathlon": 40,
 }
 DEFAULT_TARGET_CTL = 60

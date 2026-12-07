@@ -34,7 +34,7 @@ from datetime import date, timedelta
 
 from domains.training import hr_zones
 from domains.training.vo2_boost import as_ridden
-from domains.training.b_race import RACE_TOKEN, race_pace_s, render_cue
+from domains.training.b_race import render_cue, token_pace_s
 
 WINDOW_DAYS = 9            # today … next Sunday after the weekend planning
 
@@ -176,8 +176,7 @@ def build_workout(session: dict, tg: dict) -> dict | None:
 
     def race_pace(st: dict) -> float | None:
         """Race-pace steps carry a {pace:race:<type>} token: their target is race pace, not the Z4 band."""
-        m = RACE_TOKEN.search(st.get("cue") or "") if run and tp else None
-        return race_pace_s(tp, m.group(1)) if m else None
+        return token_pace_s(st.get("cue"), tp) if run else None
 
     def text(st: dict) -> str:
         return " — ".join(x for x in (st.get("label"), render_cue(st.get("cue"), tp or 300.0)) if x)

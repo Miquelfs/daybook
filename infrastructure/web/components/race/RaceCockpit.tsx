@@ -722,12 +722,15 @@ function RaceFacts() {
 export function RaceCockpit() {
   const qc = useQueryClient();
   const [planner, setPlanner] = useState<string | null>(null);
-  const { data: goals, isLoading } = useQuery<{ id: number; race_type: string; status: string }[]>({
+  const { data: goals, isLoading } = useQuery<{ id: number; race_type: string; status: string; race_date?: string }[]>({
     queryKey: ["omyra-goals-active"],
     queryFn: () => fetch(`${BASE}/race-plans/goals?status=active`, { cache: "no-store" }).then(okJson),
   });
   const list = Array.isArray(goals) ? goals : [];   // an API hiccup returns an error object, not a list
-  const goal = list.find((g) => g.race_type === "mallorca_312") ?? list[0];
+  // the next race: the nearest upcoming goal (the 312 until it's run, then the marathon)
+  const today = new Date().toISOString().slice(0, 10);
+  const goal = [...list].sort((a, b) => (a.race_date ?? "").localeCompare(b.race_date ?? ""))
+    .find((g) => (g.race_date ?? "") >= today) ?? list[0];
 
   const { data: ov } = useQuery<Overview>({
     queryKey: ["race-overview", goal?.id],

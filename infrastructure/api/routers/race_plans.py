@@ -169,6 +169,10 @@ def _run_zones_from_threshold(threshold_s_km: float) -> dict:
     return zones
 
 
+def _row_get(row, key):
+    return row[key] if row is not None and key in row.keys() else None
+
+
 def _latest_zone_row(conn: sqlite3.Connection, sport: str) -> Optional[sqlite3.Row]:
     try:
         return conn.execute(
@@ -825,9 +829,9 @@ def goal_overview(goal_id: int, conn: DB):
         low = stype.lower()
         kind = None
         if low.startswith("test"):
-            kind, label = "test", "FTP test"
+            kind, label = "test", ("FTP test" if "ftp" in low else stype.replace("Test - ", "").split(" (")[0])
         elif low == "race day":
-            kind, label = "race", "Race day — Mallorca 312"
+            kind, label = "race", f"Race day — {goal['name']}"
         elif "back-to-back day 1" in low:
             kind, label = "b2b", f"Back-to-back weekend ({round((r['duration_min'] or 0) / 60, 1)}h + day 2)"
         elif (r["duration_min"] or 0) >= 300 and not low.startswith("strength"):
@@ -853,7 +857,7 @@ def goal_overview(goal_id: int, conn: DB):
     picked += [m for m in upcoming if m["kind"] in ("b2b", "rehearsal", "race") and m not in picked
                and not (biggest and m["session_id"] == biggest["session_id"])]
     if not any(m["kind"] == "race" for m in picked):
-        picked.append({"date": race_date, "kind": "race", "label": "Race day — Mallorca 312",
+        picked.append({"date": race_date, "kind": "race", "label": f"Race day — {goal['name']}",
                        "status": "pending", "session_id": None})
     picked.sort(key=lambda m: m["date"])
 
@@ -1033,6 +1037,28 @@ class BRaceCreate(BaseModel):
     name: str
     race_date: str
     race_type: str = "half_marathon"
+
+
+class DriftTest(BaseModel):
+    date: str
+
+
+@router.post("/goals/{goal_id}/drift-test", status_code=201)
+def add_drift_test(goal_id: int, body: DriftTest, conn: DB):
+    """Schedule the run aerobic-threshold drift test; its result (benchmark run_drift) sets the top of run Z2."""
+    from domains.training import run_tests
+    from domains.training.reflow import reflow_goal
+    _row(conn, "race_goals", goal_id)
+    try:
+        date.fromisoformat(body.date)
+        sid = run_tests.schedule_drift(conn, goal_id, body.date)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    g = _row(conn, "race_goals", goal_id)
+    if g["respect_roster"]:
+        reflow_goal(conn, goal_id)
+    r = conn.execute("SELECT * FROM plan_sessions WHERE id=?", (sid,)).fetchone()
+    return _session_out(r, conn)
 
 
 @router.get("/goals/{goal_id}/b-races")
@@ -1372,11 +1398,11 @@ def get_pace_zones(goal_id: int, conn: DB):
     target_time = row["target_time"] if "target_time" in row.keys() else None
 
     # Determine primary discipline and sport key
-    if race_type in ("half_marathon", "marathon", "5k", "10k"):
+    if race_type in ("half_marathon", "marathon", "5k", "10k", "palma_marathon"):
         sport = "running"
         distance_km = {
             "5k": 5.0, "10k": 10.0,
-            "half_marathon": 21.1, "marathon": 42.2,
+            "half_marathon": 21.1, "marathon": 42.2, "palma_marathon": 42.2,
         }.get(race_type, 21.1)
     elif race_type in ("triathlon_olympic", "half_ironman", "ironman"):
         sport = "running"  # Default to run zones for triathlon
@@ -1407,7 +1433,7 @@ def get_pace_zones(goal_id: int, conn: DB):
     # Tier 1: derive from target race time — ONLY for pure running races.
     # For triathlons, target_time is the whole-race time (swim+bike+run), so it
     # cannot be read as a 21.1km run split; fall through to activity history.
-    is_running_race = race_type in ("half_marathon", "marathon", "5k", "10k")
+    is_running_race = race_type in ("half_marathon", "marathon", "5k", "10k", "palma_marathon")
     if target_time and is_running_race:
         try:
             parts = target_time.split(":")
@@ -1519,10 +1545,20 @@ def get_discipline_zones(goal_id: int, conn: DB):
     # (that's what the watch shows for them); quality zones keep pace first.
     run_row = _latest_zone_row(conn, "run")
     if run_row is not None:
-        targets = hr_zones.watch_targets(hr_zones.stored(run_row, "run"), run_row["max_hr"])
+        table = hr_zones.stored(run_row, "run")
+        targets = hr_zones.watch_targets(table, run_row["max_hr"])
+        thr = run_row["threshold_hr"]
+        aet = _row_get(run_row, "aerobic_hr")
         for z, entry in run_zones.items():
             if z in targets:
                 entry["hr_lo"], entry["hr_hi"] = targets[z]
+                b = next((x for x in table if x["name"] == z), None)
+                if thr and b:                       # the run table is % of threshold HR, not the generic labels
+                    lo, hi = round(b["min_hr"] / thr * 100), round((b["max_hr"] - 1) / thr * 100)
+                    entry["hr_pct"] = (f"< {hi + 1}% thr" if z == "Z1" else f"> {lo}% thr" if z == "Z5"
+                                       else f"{lo}–{hi}% thr")
+                    if z == "Z2" and aet:
+                        entry["hr_pct"] += " · to your aerobic threshold"
                 if z in ("Z1", "Z2"):
                     entry["display"] = f"{entry['hr_lo']}–{entry['hr_hi']} bpm · ~{entry['display']}"
     out["run"] = {
@@ -1601,9 +1637,11 @@ def get_discipline_zones(goal_id: int, conn: DB):
 class BenchmarkCreate(BaseModel):
     date: Optional[str] = None
     sport: str            # run | ride | swim
-    test_type: str        # run_1k_tt | bike_20min | swim_css
+    test_type: str        # run_1k_tt | run_race | run_drift | bike_20min | swim_css
     session_id: Optional[int] = None
-    result: dict          # run: {time_s}; bike: {avg_hr, avg_speed_kmh}; swim: {t400_s, t200_s}
+    result: dict          # run_1k_tt: {time_s}; run_race: {activity_id} or {distance_km, time_s, avg_hr};
+                          # run_drift: {activity_id} (else the session's / the day's run);
+                          # bike: {avg_hr, avg_speed_kmh}; swim: {t400_s, t200_s}
 
 
 @router.post("/benchmarks", status_code=201)
@@ -1618,6 +1656,7 @@ def create_benchmark(body: BenchmarkCreate, conn: DB):
         raise HTTPException(status_code=422, detail="sport must be run|ride|swim")
     test_date = body.date or _today()
     r = body.result or {}
+    hr_zones.ensure_columns(conn)
     prev = _latest_zone_row(conn, sport)
     max_hr = (prev["max_hr"] if prev else None) or 195
 
@@ -1632,6 +1671,40 @@ def create_benchmark(body: BenchmarkCreate, conn: DB):
         derived = {"threshold_pace_s_per_km": threshold}
         old_val = prev["threshold_pace_s_per_km"] if prev else None
         new_val = threshold
+    elif body.test_type in ("run_race", "run_drift"):
+        from domains.training import run_tests
+        def the_run() -> str:
+            """The test's run: given, else the session's linked activity, else that day's longest run."""
+            aid = r.get("activity_id")
+            if not aid and body.session_id:
+                row = conn.execute("SELECT completed_activity_id FROM plan_sessions WHERE id=?",
+                                   (body.session_id,)).fetchone()
+                aid = row[0] if row else None
+            if not aid:
+                row = run_tests.day_run(conn, test_date)
+                aid = row[0] if row else None
+            if not aid:
+                raise ValueError(f"no run on {test_date} to read the test from")
+            return str(aid)
+
+        try:
+            if body.test_type == "run_race":
+                if r.get("distance_km") and r.get("time_s"):
+                    info = run_tests.from_race(float(r["distance_km"]), float(r["time_s"]),
+                                               float(r.get("avg_hr") or 0) or None)
+                else:
+                    info = run_tests.race_from_activity(conn, the_run())
+                derived = {k: info[k] for k in ("threshold_pace_s_per_km", "threshold_hr") if info.get(k)}
+                old_val = prev["threshold_hr"] if prev else None
+                new_val = derived.get("threshold_hr")
+            else:
+                info = run_tests.drift_from_activity(conn, the_run())
+                derived = {"aerobic_hr": info["aerobic_hr"]}
+                old_val = _row_get(prev, "aerobic_hr")
+                new_val = info["aerobic_hr"]
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        r = {**r, **info}
     elif body.test_type == "bike_20min":
         avg_hr = float(r.get("avg_hr") or 0)
         avg_speed = float(r.get("avg_speed_kmh") or 0)
@@ -1668,15 +1741,19 @@ def create_benchmark(body: BenchmarkCreate, conn: DB):
                                                prev["threshold_pace_s_per_km"] if prev else None),
         "css_pace_s_per_100m": derived.get("css_pace_s_per_100m",
                                            prev["css_pace_s_per_100m"] if prev else None),
+        "aerobic_hr": derived.get("aerobic_hr", _row_get(prev, "aerobic_hr")),
     }
+    if test_date < ((prev["valid_from"] if prev else "") or ""):
+        test_date = _today()      # an older race read today must not slide under the current row
     conn.execute(
         """INSERT OR REPLACE INTO athlete_zones
            (valid_from, sport, max_hr, threshold_hr, ftp_w,
-            threshold_pace_s_per_km, css_pace_s_per_100m, zones_json)
-           VALUES (?,?,?,?,?,?,?,?)""",
+            threshold_pace_s_per_km, css_pace_s_per_100m, zones_json, aerobic_hr)
+           VALUES (?,?,?,?,?,?,?,?,?)""",
         (test_date, sport, row_vals["max_hr"], row_vals["threshold_hr"], row_vals["ftp_w"],
          row_vals["threshold_pace_s_per_km"], row_vals["css_pace_s_per_100m"],
-         hr_zones.zones_json(sport, row_vals["threshold_hr"], row_vals["max_hr"])),
+         hr_zones.zones_json(sport, row_vals["threshold_hr"], row_vals["max_hr"], row_vals["aerobic_hr"]),
+         row_vals["aerobic_hr"]),
     )
 
     delta = {"old": old_val, "new": new_val,
@@ -1700,7 +1777,7 @@ def create_benchmark(body: BenchmarkCreate, conn: DB):
     conn.commit()
 
     return {"date": test_date, "sport": sport, "test_type": body.test_type,
-            "derived": derived, "delta": delta}
+            "derived": derived, "delta": delta, "result": r}
 
 
 @router.get("/benchmarks")

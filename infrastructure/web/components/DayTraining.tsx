@@ -196,6 +196,8 @@ function ReadinessHeader({ ctx }: { ctx: ReadinessContext }) {
 // ── Benchmark test form ─────────────────────────────────────────────────────
 
 function testTypeOf(sessionType: string): { sport: string; test_type: string } | null {
+  if (/aerobic drift/i.test(sessionType)) return { sport: "run", test_type: "run_drift" };
+  if (/10 km time trial|half marathon tune-up/i.test(sessionType)) return { sport: "run", test_type: "run_race" };
   if (/1\s*km|1k\b/i.test(sessionType)) return { sport: "run", test_type: "run_1k_tt" };
   if (/20\s*min|field test|ftp/i.test(sessionType)) return { sport: "ride", test_type: "bike_20min" };
   if (/css|400\s*\+\s*200/i.test(sessionType)) return { sport: "swim", test_type: "swim_css" };
@@ -230,7 +232,9 @@ function BenchmarkForm({ session, date, onDone }: {
 
   async function submit() {
     let result: Record<string, number> = {};
-    if (m.test_type === "run_1k_tt") {
+    if (m.test_type === "run_drift" || m.test_type === "run_race") {
+      result = {};                       // read from the run itself: the session's activity, else that day's run
+    } else if (m.test_type === "run_1k_tt") {
       const t = parseMMSS(a);
       if (!t) { setErr("Enter your 1km time (m:ss)"); return; }
       result = { time_s: t };
@@ -251,16 +255,30 @@ function BenchmarkForm({ session, date, onDone }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ date, sport: m.sport, test_type: m.test_type, session_id: session.id, result }),
       });
-      if (!res.ok) throw new Error("Failed");
-      const d = await res.json();
+      const d = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(typeof d?.detail === "string" ? d.detail : "Could not save result");
+      if (m.test_type === "run_drift" && d?.result) {
+        const r = d.result;
+        setDelta(`Drift ${r.decoupling_pct}% at ${r.first_half_hr} bpm over ${r.steady_min} min → Z2 now ends at ${r.aerobic_hr} bpm. ${r.verdict}`);
+        setTimeout(onDone, 6000);
+        return;
+      }
+      if (m.test_type === "run_race" && d?.result) {
+        const r = d.result, p = r.threshold_pace_s_per_km;
+        setDelta(`${r.distance_km} km in ${Math.floor(r.time_s / 60)} min at ${r.avg_hr} bpm → threshold ${r.threshold_hr} bpm · ${Math.floor(p / 60)}:${String(p % 60).padStart(2, "0")}/km`);
+        setTimeout(onDone, 6000);
+        return;
+      }
       const ch = d?.delta?.change;
       setDelta(ch != null ? `Zones updated · Δ ${ch > 0 ? "+" : ""}${ch}` : "Zones updated ✓");
       setTimeout(onDone, 1200);
-    } catch { setErr("Could not save result"); }
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not save result"); }
     finally { setSaving(false); }
   }
 
-  const fields = m.test_type === "run_1k_tt"
+  const fields = m.test_type === "run_drift" || m.test_type === "run_race"
+    ? []
+    : m.test_type === "run_1k_tt"
     ? [{ v: a, set: setA, ph: "1km time (m:ss)" }]
     : m.test_type === "bike_20min"
     ? [{ v: a, set: setA, ph: "avg power (W)" }, { v: b, set: setB, ph: "avg HR (bpm)" },
@@ -285,7 +303,7 @@ function BenchmarkForm({ session, date, onDone }: {
           disabled={saving}
           className="px-4 py-2 bg-[#F59E0B] text-[#09090B] rounded-lg text-xs font-semibold hover:bg-[#D97706] disabled:opacity-50"
         >
-          {saving ? "Saving…" : "Save test"}
+          {saving ? "Saving…" : m.test_type === "run_drift" || m.test_type === "run_race" ? "Read the test from the run" : "Save test"}
         </button>
       </div>
       {delta && <p className="text-xs text-[#4ADE80]">{delta}</p>}
