@@ -7,7 +7,8 @@ Format (little-endian), the same as firmware/lib/core/ridelog.h:
     records of 24 bytes: u32 t (s since start), i32 lat·1e7, i32 lon·1e7, i32 elevation cm,
     u16 speed cm/s, u8 heart rate (0 none), u8 cadence (255 none), u16 power (0xFFFF none),
     u8 flags (1 fix, 2 lap starts, 4 resumed after a pause or a reboot, 8 a fuel item taken —
-    bits 4-7 say which item of the fuel plan), u8 satellites
+    bits 4-7 say which item of the fuel plan), u8 satellites (255 = indoor: the speed is the
+    trainer's, there is no position)
 A crash can leave half a record at the end; it is ignored.
 """
 import argparse
@@ -16,6 +17,7 @@ from datetime import datetime, timezone
 from xml.sax.saxutils import escape
 
 FIX, LAP, RESUME, FUEL = 1, 2, 4, 8
+INDOOR_SATS = 255          # the satellites byte of an indoor (trainer) record
 _REC = struct.Struct('<IiiiHBBHBB')
 
 
@@ -32,6 +34,7 @@ def read(data):
                         'speed': spd / 100, 'hr': hr or None, 'cad': None if cad == 255 else cad,
                         'power': None if pw == 0xFFFF else pw, 'fix': bool(flags & FIX),
                         'lap': bool(flags & LAP), 'resume': bool(flags & RESUME), 'sats': sats,
+                        'indoor': sats == INDOOR_SATS and not flags & FIX,
                         'fuel': flags >> 4 if flags & FUEL else None})
     return start, course, records
 

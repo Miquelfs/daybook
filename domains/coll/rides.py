@@ -16,6 +16,11 @@ Rides Coll recorded → Daybook activities (ciclocomputer/docs/DAYBOOK.md §5).
                 (reconcile). A watch recording that stopped early doesn't overlap enough,
                 so both stay.
 
+  indoors       a .clg recorded on the trainer (satellites byte 255: the trainer's speed, no position)
+                has no GPS points, so it is read from the log's records: distance = speed × time, as on
+                the device; no map, no climbing, no course. Saved as 'indoor_cycling' (Garmin's type: every
+                analysis treats it as a ride); the watch's indoor recording of it is its twin like outdoors.
+
   fuel          a .clg log marks each "taken" press (ridelog.h kFuel + the item); the presses,
                 the recording time and the fuel plan Coll had for the route are kept in the
                 ride's summary for the review (review.py)
@@ -43,11 +48,13 @@ from domains.health.geo import decode, dist_m, encode
 
 ROOT = Path(__file__).resolve().parents[2]
 RIDE_TYPES = ("cycling", "road_biking", "gravel_cycling", "mountain_biking")
+INDOOR_TYPE = "indoor_cycling"
+TWIN_TYPES = RIDE_TYPES + (INDOOR_TYPE, "virtual_ride")    # the watch's copy may be an indoor ride too
 TWIN_START_S = 600          # starts within 10 min
 TWIN_OVERLAP = 0.8          # of the longer recording
 MOVING_MPS = 1.0            # as on the device
 MAX_STEP_S = 10             # longer gaps are pauses: not moving time
-GENERIC_NAMES = {"", "ride", "simulated ride"}
+GENERIC_NAMES = {"", "ride", "simulated ride", "indoor ride"}
 # tables whose rows are yours to keep when the watch's copy takes over (else deleted with the ride)
 KEEP_TABLES = ("fueling_logs", "activity_companions", "injuries", "activity_gear")
 
@@ -96,12 +103,35 @@ def parse_gpx(data: bytes) -> dict:
     return {"name": name, "points": dedup}
 
 
+def is_indoor(records: list) -> bool:
+    """A trainer ride: more of its records come from the trainer than from the GPS."""
+    indoor = sum(1 for r in records if r["indoor"])
+    return indoor > 0 and indoor >= sum(1 for r in records if r["fix"])
+
+
+def parse_indoor(name: str | None, records: list) -> dict:
+    """An indoor log as points with no position (lat/lon/ele None) + the speed of each one (m/s).
+    GPS seconds before the trainer connected count by their speed too; records with neither are skipped."""
+    pts, speed, seg, cut = [], [], 0, False
+    for i, r in enumerate(records):
+        cut = cut or bool(i and (r["lap"] or r["resume"]))    # a lap or a pause: a new segment
+        if not (r["indoor"] or r["fix"]) or (pts and r["time"] <= pts[-1][0]):
+            continue
+        if cut and pts:
+            seg += 1
+        cut = False
+        pts.append((float(r["time"]), None, None, None, r["hr"], r["cad"], r["power"], seg))
+        speed.append(r["speed"])
+    return {"name": (name or "").strip() or None, "points": pts, "indoor": True, "speed": speed}
+
+
 def decode_upload(raw: bytes) -> tuple[str, dict]:
     """(format, parsed). A .clg log starts with CLG1; anything else is read as GPX.
-    A log also gives its fuel presses [{t (s since start), timer (recording s), item}] and timer_s."""
+    A log also gives its fuel presses [{t (s since start), timer (recording s), item}] and timer_s.
+    An indoor log comes back with indoor=True and speed (the trainer's, per point)."""
     if raw[:4] == b"CLG1":
-        parsed = parse_gpx(collog.to_gpx(raw).encode())
-        start, _, records = collog.read(raw)
+        start, course, records = collog.read(raw)
+        parsed = parse_indoor(course, records) if is_indoor(records) else parse_gpx(collog.to_gpx(raw).encode())
         taken = [{"t": round(r["time"] - start), "timer": i, "item": r["fuel"]}
                  for i, r in enumerate(records) if r["fuel"] is not None]
         return "clg", {**parsed, "fuel_taken": taken, "timer_s": len(records)}
@@ -181,19 +211,29 @@ def calories(moving_s: float, avg_hr: float | None, work_kj: float | None, prof:
     return max(0, round(per_min * moving_s / 60))
 
 
-def streams_and_summary(points: list) -> tuple[dict, dict]:
+def streams_and_summary(points: list, trainer_speed: list | None = None) -> tuple[dict, dict]:
+    """Streams in Garmin's vocabulary + the ride's summary. With trainer_speed (an indoor ride) the
+    distance is that speed × time (gaps over MAX_STEP_S and pauses add nothing) and there is no position."""
     t0 = points[0][0]
     t = [round(p[0] - t0) for p in points]
-    dist, acc = [0.0], 0.0
-    for a, b in zip(points, points[1:]):
-        acc += dist_m((a[1], a[2]), (b[1], b[2]))
-        dist.append(round(acc, 1))
     n = len(points)
-    speed = []
-    for i in range(n):
-        lo, hi = max(0, i - 2), min(n - 1, i + 2)
-        dt = t[hi] - t[lo]
-        speed.append(round((dist[hi] - dist[lo]) / dt, 3) if dt > 0 and dt <= 4 * MAX_STEP_S else 0.0)
+    dist, acc = [0.0], 0.0
+    if trainer_speed is not None:
+        for i in range(1, n):
+            dt = points[i][0] - points[i - 1][0]
+            if dt <= MAX_STEP_S and points[i][7] == points[i - 1][7]:
+                acc += (trainer_speed[i] or 0) * dt
+            dist.append(round(acc, 1))
+        speed = [round(v or 0, 3) for v in trainer_speed]
+    else:
+        for a, b in zip(points, points[1:]):
+            acc += dist_m((a[1], a[2]), (b[1], b[2]))
+            dist.append(round(acc, 1))
+        speed = []
+        for i in range(n):
+            lo, hi = max(0, i - 2), min(n - 1, i + 2)
+            dt = t[hi] - t[lo]
+            speed.append(round((dist[hi] - dist[lo]) / dt, 3) if dt > 0 and dt <= 4 * MAX_STEP_S else 0.0)
     moving, mv = [0], 0
     for i in range(1, n):
         dt = t[i] - t[i - 1]
@@ -204,9 +244,11 @@ def streams_and_summary(points: list) -> tuple[dict, dict]:
     st: dict[str, list] = {
         "sumduration": t, "sumelapsedduration": t,
         "directtimestamp": [round(p[0] * 1000) for p in points],
-        "directlatitude": [p[1] for p in points], "directlongitude": [p[2] for p in points],
         "sumdistance": dist, "directspeed": speed, "summovingduration": moving,
     }
+    if trainer_speed is None:
+        st["directlatitude"] = [p[1] for p in points]
+        st["directlongitude"] = [p[2] for p in points]
     for key, idx in (("directelevation", 3), ("directheartrate", 4), ("directbikecadence", 5), ("directpower", 6)):
         col = [p[idx] for p in points]
         if any(v is not None for v in col):
@@ -226,6 +268,7 @@ def streams_and_summary(points: list) -> tuple[dict, dict]:
         "avg_cadence": round(sum(cad) / len(cad)) if cad else None,
         "work_kj": round(work) if work else None,
         "max_speed_mps": max(speed) if speed else None,
+        "indoor": trainer_speed is not None,
     }
     return st, summary
 
@@ -297,10 +340,10 @@ def _naive_local(s: str | None, tz: str) -> datetime | None:
 def find_twin(conn, start_local: datetime, duration_s: float, tz: str, source: str = "garmin",
               exclude: str | None = None) -> str | None:
     days = [(start_local.date() + timedelta(days=k)).isoformat() for k in (-1, 0, 1)]
-    q = ",".join("?" * len(RIDE_TYPES))
+    q = ",".join("?" * len(TWIN_TYPES))
     for r in conn.execute(f"SELECT id, start_time, duration_seconds FROM activities WHERE source=? "
                           f"AND date IN (?,?,?) AND lower(activity_type) IN ({q}) AND id IS NOT ?",
-                          (source, *days, *RIDE_TYPES, exclude)):
+                          (source, *days, *TWIN_TYPES, exclude)):
         s = _naive_local(r["start_time"], tz)
         d = r["duration_seconds"] or 0
         if s is None or not d or abs((s - start_local).total_seconds()) > TWIN_START_S:
@@ -395,9 +438,11 @@ def ingest(conn, raw: bytes, ride_id: str | None, tz: str) -> tuple[dict, bool]:
 
 def _store(conn, ride_id: str, fmt: str, raw: bytes, parsed: dict, tz: str, row_id: int | None = None) -> dict:
     pts = parsed["points"]
-    streams, summary = streams_and_summary(pts)
-    course = match_course(conn, parsed["name"], pts)
-    name = course["name"] if course else (parsed["name"] if (parsed["name"] or "").lower() not in GENERIC_NAMES else "Ride")
+    indoor = bool(parsed.get("indoor"))
+    streams, summary = streams_and_summary(pts, parsed["speed"] if indoor else None)
+    course = None if indoor else match_course(conn, parsed["name"], pts)    # indoors no route was ridden
+    plain = "Indoor ride" if indoor else "Ride"
+    name = course["name"] if course else (parsed["name"] if (parsed["name"] or "").lower() not in GENERIC_NAMES else plain)
     start = datetime.fromtimestamp(pts[0][0], ZoneInfo(tz)).replace(tzinfo=None)
     summary = {**summary, "course": course, "calories": calories(summary["moving_s"], summary["avg_hr"],
                                                                  summary["work_kj"], _profile(conn))}
@@ -407,7 +452,8 @@ def _store(conn, ride_id: str, fmt: str, raw: bytes, parsed: dict, tz: str, row_
     aid = activity_id_for(pts[0][0])
     twin = find_twin(conn, start, summary["duration_s"], tz, exclude=aid)
     if twin is None:
-        _write_activity(conn, aid, name, start, streams, summary, pts, ride_id)
+        _write_activity(conn, aid, name, start, streams, summary, pts, ride_id,
+                        INDOOR_TYPE if indoor else "cycling")
     vals = (aid if twin is None else twin, "activity" if twin is None else "merged",
             course["id"] if course else None, name, summary["start_utc"], fmt,
             gzip.compress(raw), json.dumps(summary))
@@ -421,8 +467,9 @@ def _store(conn, ride_id: str, fmt: str, raw: bytes, parsed: dict, tz: str, row_
     return _ride_out(conn.execute("SELECT * FROM coll_rides WHERE id=?", (row_id,)).fetchone())
 
 
-def _write_activity(conn, aid, name, start, streams, summary, pts, ride_id) -> None:
+def _write_activity(conn, aid, name, start, streams, summary, pts, ride_id, kind: str = "cycling") -> None:
     day = start.date().isoformat()
+    indoor = kind == INDOOR_TYPE
     conn.execute("INSERT OR IGNORE INTO days (date) VALUES (?)", (day,))
     mv = summary["moving_s"] or summary["duration_s"]
     conn.execute(
@@ -431,11 +478,11 @@ def _write_activity(conn, aid, name, start, streams, summary, pts, ride_id) -> N
             distance_meters, elevation_gain_meters, avg_heart_rate, max_heart_rate, avg_speed_mps,
             avg_power_watts, calories, polyline, start_lat, start_lng, raw_payload, updated_at)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))""",
-        (aid, day, "coll", "cycling", name, start.strftime("%Y-%m-%d %H:%M:%S"), summary["duration_s"],
+        (aid, day, "coll", kind, name, start.strftime("%Y-%m-%d %H:%M:%S"), summary["duration_s"],
          summary["moving_s"], summary["distance_m"], summary["ascent_m"], summary["avg_hr"], summary["max_hr"],
          round(summary["distance_m"] / mv, 3) if mv else None, summary["avg_power"], summary["calories"],
-         encode(_thin(pts)), pts[0][1], pts[0][2],
-         json.dumps({"source": "coll", "ride_id": ride_id, "points": summary["points"],
+         None if indoor else encode(_thin(pts)), None if indoor else pts[0][1], None if indoor else pts[0][2],
+         json.dumps({"source": "coll", "ride_id": ride_id, "points": summary["points"], "indoor": indoor,
                      "segments": summary["segments"], "course": summary["course"]})))
     conn.execute("DELETE FROM activity_streams WHERE activity_id=?", (aid,))
     conn.executemany("INSERT INTO activity_streams (activity_id, stream_type, data_json) VALUES (?,?,?)",

@@ -75,10 +75,15 @@ app = FastAPI(
 )
 
 _cors_origins = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+# The web app on the tailnet, by name or by address: http://daybook-pi:3000, its MagicDNS
+# full name (daybook-pi.<tailnet>.ts.net) or a Tailscale IP (100.x) — CORS_ORIGINS adds others.
+_cors_regex = os.getenv("CORS_ORIGIN_REGEX",
+                        r"https?://(daybook-pi(\.[a-z0-9-]+\.ts\.net)?|100\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d+)?$")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in _cors_origins],
+    allow_origin_regex=_cors_regex or None,
     allow_methods=["GET", "PATCH", "POST", "DELETE"],
     allow_headers=["*"],
 )

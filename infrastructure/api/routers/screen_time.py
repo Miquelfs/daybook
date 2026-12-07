@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from pydantic import BaseModel
 
 from domains.screen_time import classes as cls
-from domains.screen_time.screenshot import class_key, is_site, usage_id
+from domains.screen_time.screenshot import class_key, is_daybook, is_site, usage_id, without_daybook
 from infrastructure.api.db import get_db
 
 router = APIRouter(prefix="/screen-time", tags=["screen_time"])
@@ -330,6 +330,9 @@ def ingest_screen_time(request: Request, payload: IngestPayload, conn: DB):
         if a["id"] not in merged or a["minutes"] > merged[a["id"]]["minutes"]:
             merged[a["id"]] = a
     apps = sorted(merged.values(), key=lambda a: -a["minutes"])
+    # Daybook's own web app counts while the phone is locked: never part of the day (draft or not).
+    total, cats, apps, _ = without_daybook(payload.total_minutes,
+                                           [{"name": c.name, "minutes": c.minutes} for c in payload.categories], apps)
     top = apps[0] if apps else None
 
     conn.execute(
@@ -339,7 +342,7 @@ def ingest_screen_time(request: Request, payload: IngestPayload, conn: DB):
              raw_payload, synced_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
         """,
-        (payload.date, payload.total_minutes, payload.unlocks, payload.notifications, payload.source,
+        (payload.date, total, payload.unlocks, payload.notifications, payload.source,
          top["id"] if top else None, top["name"] if top else None, top["minutes"] if top else None,
          json.dumps(payload.model_dump())),
     )
@@ -349,10 +352,10 @@ def ingest_screen_time(request: Request, payload: IngestPayload, conn: DB):
                         VALUES (?, ?, ?, ?, ?, ?)""",
                      (payload.date, a["id"], a["name"], a["minutes"], a["kind"], a["key"]))
     conn.execute("DELETE FROM screen_category_usage WHERE date = ?", (payload.date,))
-    for c in payload.categories:
-        if c.name and c.minutes > 0:
+    for c in cats:
+        if c["name"] and c["minutes"] > 0:
             conn.execute("INSERT OR REPLACE INTO screen_category_usage (date, category, minutes) VALUES (?, ?, ?)",
-                         (payload.date, c.name, c.minutes))
+                         (payload.date, c["name"], c["minutes"]))
     cls.resplit(conn, [payload.date])
     conn.commit()
     return {"status": "ok", "date": payload.date, "apps": len(apps)}

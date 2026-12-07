@@ -306,7 +306,7 @@ _health:
 	done; \
 	if [ $$ok -ne 1 ]; then echo "!! Services did not come back — check: ssh $(PI_HOST) 'journalctl -u daybook-api -u daybook-web -n 50'"; exit 1; fi; \
 	$(SSH) $(PI_HOST) "curl -fsS -m 10 http://localhost:8000/system/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("    API + web up. System status:", d["overall"].upper()); [print("    -", c["level"], c["label"], "—", c["detail"]) for c in d["checks"] if c["level"]!="ok"]'
-	@echo "==> Deploy complete → http://100.67.252.76:3000"
+	@echo "==> Deploy complete → http://daybook-pi:3000"
 
 
 # ── Tests ─────────────────────────────────────────────────────────────────────

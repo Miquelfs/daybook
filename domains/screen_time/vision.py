@@ -13,7 +13,7 @@ import logging
 import os
 from datetime import date, timedelta
 
-from domains.screen_time.screenshot import CATEGORIES, class_key, is_site, usage_id
+from domains.screen_time.screenshot import CATEGORIES, class_key, is_site, usage_id, without_daybook
 
 log = logging.getLogger(__name__)
 
@@ -122,15 +122,19 @@ def read_images(images: list[bytes], today: date) -> dict | None:
     cats = [{"name": CATEGORIES.get(c["name"].lower(), canon.get(c["name"], c["name"])),
              "minutes": round(float(c["minutes"]), 1)} for c in data.get("categories") or [] if c.get("minutes")]
     found = bool(data.get("date"))
+    total, cats, app_list, own = without_daybook(data.get("total_minutes"), cats, list(apps.values()))
+    warnings = [] if found else ["No date on the screenshot — assumed yesterday."]
+    if own:
+        warnings.append(f"Daybook's own {own // 60:.0f}h {own % 60:.0f}m left out — iOS keeps counting it while the phone is locked.")
     return {
         "date": data.get("date") or (today - timedelta(days=1)).isoformat(),
         "date_found": found,
-        "total_minutes": data.get("total_minutes"),
+        "total_minutes": total,
         "pickups": data.get("pickups"),
         "notifications": data.get("notifications"),
         "categories": sorted(cats, key=lambda c: -c["minutes"]),
-        "apps": sorted(apps.values(), key=lambda a: -a["minutes"]),
-        "warnings": [] if found else ["No date on the screenshot — assumed yesterday."],
+        "apps": sorted(app_list, key=lambda a: -a["minutes"]),
+        "warnings": warnings,
         "source": "claude",
         "cost_usd": cost,
         "tokens": {"input": getattr(usage, "input_tokens", None), "output": getattr(usage, "output_tokens", None)},

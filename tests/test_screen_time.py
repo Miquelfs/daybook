@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 
 from domains.screen_time import classes
-from domains.screen_time.screenshot import class_key, usage_id
+from domains.screen_time.screenshot import class_key, is_daybook, usage_id, without_daybook
 from domains.screen_time.vision import cost_usd
 
 class TestKeys(unittest.TestCase):
@@ -68,6 +68,39 @@ class TestSplit(unittest.TestCase):
         ensure_extras(c)
         self.assertEqual(c.execute("SELECT class_key FROM screen_app_usage").fetchone()[0], "instagram")
         self.assertEqual(c.execute("SELECT distracting_minutes FROM screen_time").fetchone()[0], 100)  # + 50 unlisted
+
+
+class TestDaybookItself(unittest.TestCase):
+    """iOS counts the Daybook web app while the phone is locked (6h 44m overnight): it's left out."""
+
+    def test_recognised_by_address_or_name(self):
+        for n in ("100.67.252.76", "daybook-pi", "daybook-pi.taild821ad.ts.net", "Daybook"):
+            self.assertTrue(is_daybook(n), n)
+        for n in ("X", "100.67.252", "Strava", "daybooks"):
+            self.assertFalse(is_daybook(n), n)
+
+    def test_left_out_of_total_and_other(self):
+        apps = [{"name": "100.67.252.76", "minutes": 404}, {"name": "X", "minutes": 76},
+                {"name": "Strava", "minutes": 23}]
+        cats = [{"name": "Other", "minutes": 404}, {"name": "Social", "minutes": 90}]
+        total, cats, apps, own = without_daybook(560, cats, apps)
+        self.assertEqual((total, own, [a["name"] for a in apps]), (156, 404, ["X", "Strava"]))
+        self.assertEqual(cats, [{"name": "Social", "minutes": 90}])
+
+    def test_saved_days_are_repaired_once(self):
+        c = screen_db()
+        c.execute("INSERT INTO screen_time (date, total_minutes, top_app_name) VALUES ('2026-12-06', 560, '100.67.252.76')")
+        c.execute("INSERT INTO screen_category_usage (date, category, minutes) VALUES ('2026-12-06', 'Other', 404)")
+        for name, m in (("100.67.252.76", 404), ("X", 76)):
+            c.execute("INSERT INTO screen_app_usage (date, bundle_id, app_name, minutes, kind, class_key) "
+                      "VALUES ('2026-12-06', ?, ?, ?, 'app', ?)", (usage_id(name), name, m, class_key(name)))
+        from infrastructure.db.migrate_screen_time import ensure_extras
+        ensure_extras(c)
+        ensure_extras(c)                                   # a second startup changes nothing
+        r = c.execute("SELECT * FROM screen_time").fetchone()
+        self.assertEqual((r["total_minutes"], r["top_app_name"], r["distracting_minutes"]), (156, "X", 156))
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM screen_app_usage").fetchone()[0], 1)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM screen_category_usage").fetchone()[0], 0)
 
 
 class TestCost(unittest.TestCase):

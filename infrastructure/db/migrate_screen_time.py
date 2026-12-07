@@ -87,9 +87,36 @@ def ensure_extras(conn: sqlite3.Connection) -> None:
             key = class_key(name or bundle.split(".")[-1].split(":")[-1])
             conn.execute("UPDATE screen_app_usage SET class_key = ?, kind = COALESCE(kind, 'app') "
                          "WHERE bundle_id = ? AND class_key IS NULL", (key, bundle))
+    drop_daybook(conn)
     # Cheap (one pass over the days with apps): keeps every day's split in step with the rules.
     from domains.screen_time.classes import resplit
     resplit(conn)
+
+
+def drop_daybook(conn) -> int:
+    """Days saved with Daybook's own web app in them (iOS counted it through the night): the row goes and
+    its minutes come off the total and "Other". Idempotent — the row is gone after the first pass."""
+    from domains.screen_time.screenshot import is_daybook, without_daybook
+    rows = conn.execute("SELECT date, bundle_id, app_name, minutes FROM screen_app_usage").fetchall()
+    days = sorted({r[0] for r in rows if is_daybook(r[2] or r[1].split(":", 1)[-1])})
+    for d in days:
+        apps = [{"id": r[1], "name": r[2] or r[1].split(":", 1)[-1], "minutes": r[3] or 0} for r in rows if r[0] == d]
+        cats = [{"name": c, "minutes": m} for c, m in
+                conn.execute("SELECT category, minutes FROM screen_category_usage WHERE date = ?", (d,))]
+        st = conn.execute("SELECT total_minutes FROM screen_time WHERE date = ?", (d,)).fetchone()
+        total, cats_after, kept, _ = without_daybook(st[0] if st else None, cats, apps)
+        keep = {a["id"] for a in kept}
+        for a in apps:
+            if a["id"] not in keep:
+                conn.execute("DELETE FROM screen_app_usage WHERE date = ? AND bundle_id = ?", (d, a["id"]))
+        conn.execute("UPDATE screen_time SET total_minutes = ? WHERE date = ?", (total, d))
+        conn.execute("DELETE FROM screen_category_usage WHERE date = ?", (d,))
+        conn.executemany("INSERT INTO screen_category_usage (date, category, minutes) VALUES (?, ?, ?)",
+                         [(d, c["name"], c["minutes"]) for c in cats_after])
+        top = max(kept, key=lambda a: a["minutes"], default=None)
+        conn.execute("UPDATE screen_time SET top_app = ?, top_app_name = ?, top_app_minutes = ? WHERE date = ?",
+                     (top["id"] if top else None, top["name"] if top else None, top["minutes"] if top else None, d))
+    return len(days)
 
 
 if __name__ == "__main__":

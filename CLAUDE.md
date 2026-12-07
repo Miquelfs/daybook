@@ -123,7 +123,8 @@ the firmware). Course builds run in their own process (`python -m domains.coll.w
 endpoints need `COLL_TOKEN` in the Pi's `.env` (not synced by deploy — `.env` is excluded). Rides Coll uploads
 (`POST /coll/rides`, GPX or `.clg`; `domains/coll/rides.py`, `collog.py` vendored from `ciclocomputer/tools/`) become
 `source='coll'` activities; when the watch recorded the same ride, the Garmin activity wins (`reconcile` runs after the
-Garmin sync). Coll reports what it holds at the end of each sync (`POST /coll/device`), so the Coll tab shows each route's path: imported → converted → on Coll → ridden. `make coll-device RIDES=…` on the Mac plays the device's sync against the Pi — use it to test end to end.
+Garmin sync). An indoor `.clg` (trainer records: satellites byte 255, no position) is read from the log's records —
+distance = trainer speed × time, no map / climbing / course — and saved as `indoor_cycling`. Coll reports what it holds at the end of each sync (`POST /coll/device`), so the Coll tab shows each route's path: imported → converted → on Coll → ridden. `make coll-device RIDES=…` on the Mac plays the device's sync against the Pi — use it to test end to end.
 After a ride, `domains/coll/review.py` compares each ride of a route (Coll's or the watch's, ≥ 70 % on its line) with the
 brief as it read that day — sections, climbs, fuel presses from the `.clg` — and `brief.pace` learns from the last 5.
 `weather.py` (Open-Meteo, ≤ 16 days) puts the forecast along a dated route at your ETA per km; its one-liner goes to Coll in
@@ -196,7 +197,8 @@ screenshots (top + Most Used list, up to 4, picked together). **Claude Haiku rea
 on-phone OCR was tried and dropped (it misread real screenshots). You check the draft, then `/screen-time/ingest`
 saves it (a manual total only changes the total). Apps are productive / neutral / distracting (`screen_app_class`,
 else `classes.BUILTIN`, else unsorted); an app and its website share `class_key` (`screenshot.py`). Time the
-screenshots don't list (total − listed apps: deleted apps drop out of Screen Time) counts as **distracting**. Each
+screenshots don't list (total − listed apps: deleted apps drop out of Screen Time) counts as **distracting**. Daybook's own web app (listed by the Pi's IP / `daybook-pi`) is left out of the day — iOS keeps
+counting it while the phone is locked (`screenshot.without_daybook`; saved days repaired on startup). Each
 day's split is stored on `screen_time` (`*_minutes`, re-split on API startup and when a class changes) — metrics
 `screen_distracting` / `screen_productive`. Page: Health → Screen (`/health/screen`).
 

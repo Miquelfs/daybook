@@ -425,6 +425,16 @@ def clg(gpx: bytes) -> bytes:
     return bytes(b + b"\x01\x02\x03")                 # + half a record, as after a crash
 
 
+def indoor_clg(start: int, seconds: int, pause_at: int | None = None) -> bytes:
+    """A trainer ride as Coll logs it: satellites 255, no fix, the trainer's 10 m/s, 200 W, a GPS-less pause."""
+    b = bytearray(b"CLG1" + struct.pack("<qH", start, 0))
+    for s in range(seconds):
+        t = s + (300 if pause_at is not None and s >= pause_at else 0)
+        flags = 4 if pause_at is not None and s == pause_at else 0
+        b += struct.pack("<IiiiHBBHBB", t, 0, 0, 0, 1000, 140, 90, 200, flags, 255)
+    return bytes(b)
+
+
 def rides_db() -> sqlite3.Connection:
     c = db()
     c.executescript("""
@@ -560,6 +570,34 @@ class Rides(unittest.TestCase):
         for bad in (b"<gpx", b"<gpx></gpx>", coll_ride(seconds=30)):
             with self.assertRaises(ValueError):
                 R.ingest(self.c, bad, None, self.TZ)
+
+    def test_an_indoor_ride_takes_distance_from_the_trainer(self):
+        log = indoor_clg(START, 1800, pause_at=900)
+        r, created = R.ingest(self.c, log, "indoor", self.TZ)
+        self.assertTrue(created)
+        self.assertEqual((r["status"], r["format"], r["course_id"], r["name"]), ("activity", "clg", None, "Indoor ride"))
+        self.assertTrue(r["summary"]["indoor"])
+        a = self.c.execute("SELECT * FROM activities WHERE id=?", (r["activity_id"],)).fetchone()
+        self.assertEqual(a["activity_type"], "indoor_cycling")
+        self.assertIsNone(a["polyline"])
+        self.assertIsNone(a["start_lat"])
+        self.assertIsNone(a["elevation_gain_meters"])
+        self.assertAlmostEqual(a["distance_meters"], 1799 * 10.0, delta=15)   # 36 km/h × the ride, not the stop
+        self.assertAlmostEqual(a["moving_time_seconds"], 1799, delta=5)
+        self.assertEqual(a["duration_seconds"], 1799 + 300)
+        self.assertEqual(a["avg_power_watts"], 200)
+        st = {k for (k,) in self.c.execute("SELECT stream_type FROM activity_streams WHERE activity_id=?",
+                                           (r["activity_id"],))}
+        self.assertTrue({"sumdistance", "directspeed", "directpower", "directheartrate"} <= st)
+        self.assertFalse({"directlatitude", "directelevation"} & st)
+        self.assertEqual(r["summary"]["segments"], 2)
+
+    def test_the_watch_indoor_copy_wins(self):
+        self.c.execute("INSERT INTO days VALUES ('2026-12-05')")
+        self.c.execute("INSERT INTO activities (id, date, source, activity_type, name, start_time, duration_seconds) "
+                       "VALUES ('garmin_9','2026-12-05','garmin','indoor_cycling','Trainer','2026-12-05 10:00:20',2090)")
+        r, _ = R.ingest(self.c, indoor_clg(START, 1800, pause_at=900), "indoor", self.TZ)
+        self.assertEqual((r["status"], r["activity_id"]), ("merged", "garmin_9"))
 
     def test_calories_from_heart_rate_without_power(self):
         self.assertEqual(R.calories(3600, None, None, {}), None)
