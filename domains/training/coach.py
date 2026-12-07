@@ -52,6 +52,31 @@ def _monday(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
+def _test_result(conn, t: set, session_id: int) -> dict | None:
+    """What a logged test set: the new values and the change (benchmark_results), not raw averages."""
+    if "benchmark_results" not in t:
+        return None
+    b = conn.execute("SELECT test_type, result_json, derived_json FROM benchmark_results WHERE session_id=? "
+                     "ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
+    if not b:
+        return None
+    try:
+        res, der = json.loads(b["result_json"] or "{}"), json.loads(b["derived_json"] or "{}")
+    except ValueError:
+        return None
+    skip = {"delta"} | ({"threshold_pace_s_per_km"} if b["test_type"].startswith("bike") else set())  # bike: a speed ref
+    out = {"test": b["test_type"], **{k: v for k, v in der.items() if k not in skip}}
+    delta = der.get("delta") or {}
+    if delta.get("old") is not None:
+        out["previous"] = delta["old"]
+    if delta.get("change") is not None:
+        out["change"] = delta["change"]
+    for k in ("avg_power_w", "avg_hr", "decoupling_pct", "time_s", "distance_km"):
+        if res.get(k):
+            out[f"effort_{k}"] = res[k]           # the test effort itself (e.g. the 20 min), not the session
+    return out
+
+
 def gather(conn: sqlite3.Connection, goal_id: int, week_start: str) -> dict:
     """Everything the coach needs, compact enough for one prompt."""
     t = _tables(conn)
@@ -63,7 +88,7 @@ def gather(conn: sqlite3.Connection, goal_id: int, week_start: str) -> dict:
 
     recent = []
     for r in conn.execute(
-        """SELECT ps.session_date, ps.session_type, ps.effective_duration_min, ps.intensity_zone,
+        """SELECT ps.id, ps.session_date, ps.session_type, ps.effective_duration_min, ps.intensity_zone,
                   ps.status, ps.rpe_actual, ps.notes, ps.is_optional,
                   a.duration_seconds, a.avg_heart_rate, a.avg_power_watts, a.distance_meters,
                   a.elevation_gain_meters
@@ -81,8 +106,13 @@ def gather(conn: sqlite3.Connection, goal_id: int, week_start: str) -> dict:
             s["actual_min"] = round(r["duration_seconds"] / 60)
         if r["avg_heart_rate"]:
             s["avg_hr"] = round(r["avg_heart_rate"])
-        if r["avg_power_watts"]:
-            s["avg_w"] = round(r["avg_power_watts"])
+        is_test = (r["session_type"] or "").lower().startswith("test")
+        if r["avg_power_watts"] and not is_test:     # a test's whole-session average includes warm-up,
+            s["avg_w"] = round(r["avg_power_watts"])  # calibration and cool-down: it says nothing about the effort
+        if is_test:
+            res = _test_result(conn, t, r["id"])
+            if res:
+                s["test_result"] = res
         if r["distance_meters"]:
             s["km"] = round(r["distance_meters"] / 1000, 1)
         if r["elevation_gain_meters"]:
@@ -148,7 +178,7 @@ def gather(conn: sqlite3.Connection, goal_id: int, week_start: str) -> dict:
     if "training_load_daily" in t:
         lr = conn.execute(
             """SELECT ctl, atl, tsb, ramp_rate FROM training_load_daily WHERE date <= ?
-               ORDER BY date DESC, CASE sport WHEN 'combi' THEN 0 ELSE 1 END LIMIT 1""",
+               ORDER BY date DESC, CASE sport WHEN 'combined' THEN 0 ELSE 1 END LIMIT 1""",
             (today.isoformat(),),
         ).fetchone()
         if lr:
@@ -237,6 +267,10 @@ Principles:
   NOT missed — never call them missed or suggest making them up. The week after a block is a
   planned recovery week: keep it easy even if the athlete feels good; only suggest more if
   HRV/RHR/sleep are clearly back to normal.
+- Tests: judge them ONLY by test_result (new FTP / threshold, previous value, change, the effort's own
+  numbers). A test session has no avg_w on purpose — its whole-session average includes warm-up,
+  calibration and cool-down and must never be compared with FTP. A higher new value is progress.
+- load: ctl/atl/tsb are the combined fitness / fatigue / form across sports.
 - ride_quality: decoupling > 5 % on long rides = durability still building (keep them aerobic);
   carbs_g_h well under ~80 = fuelling must be practised; climb VAM trend = climbing progress.
 - Never schedule hard work the morning after a duty that ended after 23:00, or on a day with

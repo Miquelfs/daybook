@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bike, Plus, Trash2, X } from "lucide-react";
+import { Bike, ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { useVisualViewport, sheetViewportStyle } from "@/lib/useVisualViewport";
 import { GradeProfile, loadLabel } from "@/components/training/StageProfile";
 
@@ -76,6 +76,11 @@ export function BlocksCard({ goalId }: { goalId: number }) {
   function refresh() {
     for (const k of ["training-blocks", "race-overview", "omyra-week", "race-today", "coach"]) qc.invalidateQueries({ queryKey: [k] });
   }
+  // Finished blocks (recovery week over) start folded; one tap opens them.
+  const [opened, setOpened] = useState<Record<number, boolean>>({});
+  const today = new Date().toISOString().slice(0, 10);
+  const isOpen = (b: Block) => opened[b.id] ?? (b.recovery?.to ?? b.end_date) >= today;
+  const toggle = (b: Block) => setOpened((o) => ({ ...o, [b.id]: !isOpen(b) }));
   const [replacing, setReplacing] = useState<number | null>(null);
   const [listErr, setListErr] = useState<string | null>(null);
   async function replaceRoute(sessionId: number, file?: File) {
@@ -110,10 +115,10 @@ export function BlocksCard({ goalId }: { goalId: number }) {
         </p>
       ) : (
         <ul className="space-y-2">
-          {blocks.map((b) => b.no_bike ? <NoBikeItem key={b.id} b={b} onRemove={() => remove(b)} /> : (
+          {blocks.map((b) => b.no_bike ? <NoBikeItem key={b.id} b={b} open={isOpen(b)} onToggle={() => toggle(b)} onRemove={() => remove(b)} /> : (
             <li key={b.id} className="rounded-xl bg-[#18181B] px-3.5 py-3 flex items-start gap-3">
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-[#E4E4E7]">{b.name}</p>
+                <BlockTitle open={isOpen(b)} onToggle={() => toggle(b)}>{b.name}</BlockTitle>
                 <p className="text-[11px] text-[#71717A] mt-0.5">
                   {fmt(b.start_date)} – {fmt(b.end_date)} · {b.riding_days} riding days · {b.total_km} km · {b.total_climb_m.toLocaleString()} m
                   · ~{b.planned_hours} h
@@ -121,6 +126,7 @@ export function BlocksCard({ goalId }: { goalId: number }) {
                 <p className="text-[11px] text-[#A1A1AA] mt-0.5">
                   {b.done}/{b.riding_days} days ridden · recovery week after
                 </p>
+                {isOpen(b) && (<>
                 {b.ride_days && b.ride_days.some((d) => d.course) && (
                   <div className="mt-2 space-y-0.5">
                     {b.ride_days.map((d) => (
@@ -159,6 +165,7 @@ export function BlocksCard({ goalId }: { goalId: number }) {
                 {b.projection?.before && b.projection.after_block && b.projection.after_recovery && (
                   <ProjectionNote p={b.projection as Required<Pick<NonNullable<Block["projection"]>, "before" | "after_block" | "after_recovery">> & NonNullable<Block["projection"]>} />
                 )}
+                </>)}
               </div>
               <button onClick={() => remove(b)} className="text-[#52525B] hover:text-[#F87171] p-1" aria-label="Remove"><Trash2 size={14} /></button>
             </li>
@@ -479,17 +486,28 @@ function TripsWithoutBike({ goalId, blocks, onSaved }: { goalId: number; blocks:
   );
 }
 
-function NoBikeItem({ b, onRemove }: { b: Block; onRemove: () => void }) {
+/** A block's name as the fold toggle: chevron points down when open. */
+function BlockTitle({ open, onToggle, children }: { open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <button onClick={onToggle} aria-expanded={open}
+            className="flex items-center gap-1.5 text-left text-sm font-medium text-[#E4E4E7] hover:text-[#FAFAFA]">
+      <ChevronDown size={14} className={`shrink-0 text-[#71717A] transition-transform ${open ? "" : "-rotate-90"}`} />
+      <span>{children}</span>
+    </button>
+  );
+}
+
+function NoBikeItem({ b, open, onToggle, onRemove }: { b: Block; open: boolean; onToggle: () => void; onRemove: () => void }) {
   const nb = b.no_bike!;
   const p = b.projection;
   return (
     <li className="rounded-xl bg-[#18181B] px-3.5 py-3 flex items-start gap-3">
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-[#E4E4E7]">{b.name} <span className="text-[11px] font-normal text-[#71717A]">· no bike</span></p>
+        <BlockTitle open={open} onToggle={onToggle}>{b.name} <span className="text-[11px] font-normal text-[#71717A]">· no bike</span></BlockTitle>
         <p className="text-[11px] text-[#71717A] mt-0.5">
           {fmt(b.start_date)} – {fmt(b.end_date)} · {nb.rides_set_aside} rides set aside (~{nb.ride_hours_set_aside} h)
         </p>
-        {nb.instead.length > 0 && (
+        {open && nb.instead.length > 0 && (
           <div className="mt-2 space-y-0.5">
             {nb.instead.map((x) => (
               <p key={x.session_id} className="text-[11px] tabular-nums flex gap-2">
@@ -500,7 +518,7 @@ function NoBikeItem({ b, onRemove }: { b: Block; onRemove: () => void }) {
             ))}
           </div>
         )}
-        {p?.before && p.after_block && (
+        {open && p?.before && p.after_block && (
           <p className="text-[11px] text-[#A1A1AA] mt-2">
             Fitness {p.before.fitness} → {p.after_block.fitness} over the trip, form {p.after_block.form > 0 ? "+" : ""}{p.after_block.form} when
             you&apos;re back — rested, a good place to restart the long rides.
