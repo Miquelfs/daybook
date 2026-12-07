@@ -88,16 +88,33 @@ def spin(mins, optional=True):
     ], role="easy", optional=optional)
 
 
-def long_ride(mins, climb_m=None, label="Cycling - Long Ride", cue=None):
+# Course rehearsals: three long rides follow a GPX of the 312's own roads (plan_templates/routes/,
+# attached to the session — map, climbs, Coll course — by domains.training.plan_routes).
+ROUTES = {
+    "m312_coast_soller": "Palma – Esporles – Banyalbufar – Valldemossa – Deià – Sóller – Coll de Sóller – Palma "
+                         "(~92 km, ~1,850 m): the 312's coast, km 97–142",
+    "m312_mountains":    "Inca – Pollença – Femenia – Puig Major – Sóller – Coll de Sóller – Inca "
+                         "(~118 km, ~2,200 m): the 312's opening climbs, km 20–75",
+    "m312_peak_sim":     "Lloseta – Es Capdellà – Andratx – Estellencs – Valldemossa – Sóller – Puig Major – Lluc – "
+                         "Lloseta (~168 km, ~3,600 m): the whole Tramuntana in one day — budget ~7h30–8h",
+}
+
+
+def long_ride(mins, climb_m=None, label="Cycling - Long Ride", cue=None, route=None):
     body = mins - 20
     main_cue = cue or _fuel_cue(mins)
     if climb_m:
         main_cue = f"~{climb_m:,} m climbing — climbs at high Z2/low Z3, never above. " + main_cue
-    return _sess(label, mins, "Z2", [
+    if route:
+        main_cue = f"Route: {ROUTES[route]}. " + main_cue
+    s = _sess(label, mins, "Z2", [
         _steady("Warm-up", 15, "Z1"),
         _steady("Long aerobic ride", body, "Z2", main_cue),
         _steady("Cool-down", 5, "Z1"),
     ], role="long")
+    if route:
+        s["route"] = route
+    return s
 
 
 def b2b_day2(mins):
@@ -255,7 +272,10 @@ _RACE_PLAN = [
     {"week": 4, "sessions": [sweetspot(2, 12, 60), climb_test(), long_ride(120), spin(45)]},  # ✦ recovery + climb test
     {"week": 5, "sessions": [threshold(2, 20, 90), z2(90), spin(60), long_ride(240), z2(75, optional=True)]},
     {"week": 6, "sessions": [climb_sim(3, 15, 90), z2(90), spin(60), long_ride(270, 1000), z2(75, optional=True)]},
-    {"week": 7, "sessions": [threshold(3, 15, 90), z2(90), spin(60), long_ride(300, 1200), z2(90, optional=True)]},
+    {"week": 7, "sessions": [threshold(3, 15, 90), z2(90), spin(60),
+                             long_ride(300, 1850, route="m312_coast_soller",
+                                       cue="Course rehearsal 1 — cap every climb, 75 g carbs/h"),
+                             z2(90, optional=True)]},
     {"week": 8, "sessions": [ftp_test(), z2(60), long_ride(150), spin(45)]},  # ✦ recovery + test
 
     # === PHASE 2 — BUILD (weeks 9–16) ===
@@ -266,7 +286,10 @@ _RACE_PLAN = [
     {"week": 10, "sessions": [climb_sim(3, 16), vo2(6, 4), z2(120), spin(60),
                               long_ride(300, 1500), b2b_day2(165)]},
     {"week": 11, "sessions": [threshold(3, 18), sweetspot(4, 15), z2(120), spin(60),
-                              long_ride(330, 1800), b2b_day2(180)]},
+                              long_ride(330, 2200, route="m312_mountains",
+                                        cue="Course rehearsal 2 — Femenia + Puig Major at the 312 cap; test the "
+                                            "low gears and 75–90 g/h over 5h+"),
+                              b2b_day2(180)]},
     {"week": 12, "sessions": [ftp_test(), climb_test(), long_ride(180), spin(60)]},  # ✦ recovery + tests
     {"week": 13, "sessions": [climb_sim(3, 20), sweetspot(4, 15), z2(120), spin(60),
                               long_ride(330, 1500, "Cycling - Back-to-back Day 1"), b2b_day2(210)]},
@@ -277,9 +300,10 @@ _RACE_PLAN = [
     {"week": 15, "sessions": [climb_sim(2, 25), sweetspot(4, 15), z2(120), pacing(60),
                               long_ride(360), z2(180)]},
     {"week": 16, "sessions": [climb_sim(3, 20), threshold(2, 25), z2(120), pacing(60),
-                              long_ride(420, 2800, "Cycling - Back-to-back Day 1",
-                                        cue="Biggest day: ~200 km in the Tramuntana. Race kit, race food, "
-                                            "90 g/h."),
+                              long_ride(420, 3600, "Cycling - Back-to-back Day 1",
+                                        route="m312_peak_sim",
+                                        cue="Course rehearsal 3 — dress rehearsal: race kit, race food, 90 g/h, "
+                                            "stops ≤ 5 min like the feed zones."),
                               b2b_day2(240)]},
 
     # === PHASE 3 — RACE PREPARATION + TAPER (weeks 17–20) ===

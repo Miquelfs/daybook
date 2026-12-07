@@ -288,6 +288,9 @@ def _materialize_sessions(
     # Place this week and the rest around the roster / travel actually known.
     if goal_row["respect_roster"]:
         reflow_goal(conn, goal_id)
+    # Course rehearsals: the template's routed long rides get their GPX back (new rows after a rebuild).
+    from domains.training import plan_routes
+    plan_routes.sync(conn, goal_id)
     return count
 
 

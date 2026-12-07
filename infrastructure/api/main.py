@@ -300,6 +300,14 @@ def _run_migrations() -> None:
     except Exception as e:                       # noqa: BLE001 — never block the API on a repair
         print(f"[startup] activity repair failed: {e}")
     _conn19.close()
+    # training plan: routed template long rides (course rehearsals) get their GPX — idempotent
+    try:
+        from domains.training import plan_routes as _plan_routes
+        _cpr = _get_conn()
+        print(f"[startup] plan routes: {_plan_routes.sync(_cpr)}")
+        _cpr.close()
+    except Exception as e:                       # noqa: BLE001 — never block the API on it
+        print(f"[startup] plan routes failed: {e}")
     # court / gym sessions count their whole duration (not Garmin's moving time) — once, off the request path
     import threading as _th_at
     from domains.health.activity_time import repair_in_background as _activity_time_repair

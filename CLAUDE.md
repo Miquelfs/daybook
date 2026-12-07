@@ -189,6 +189,11 @@ sport (`activity_duplicates` keeps the dropped copy so a resync skips it), re-ma
 days (`domains/training/autolink.py`) and recomputes training load from there. Estimated ride power uses a per-ride
 bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip from the power card).
 
+Course rehearsals: a template session can name a route (`"route": stem` → `domains/training/plan_templates/routes/<stem>.gpx`).
+`domains/training/plan_routes.sync()` (after every materialise + API startup, idempotent) gives the matching pending session
+(week + type + role `long`) that GPX as its course — day-view map/climbs and a Coll course — keeping the plan's duration; after a
+rebuild it re-attaches to the new rows and drops the orphans (template routes only, never a tour/race course).
+
 ## Screen time (screenshots)
 
 The iPhone gives a web app no Screen Time access, so each morning you add yesterday's Screen Time **Day view**
