@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Check, GitCompareArrows, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, GitCompareArrows, SlidersHorizontal, X } from "lucide-react";
 import { ActionButton, Empty, Hero, Panel, Pill, Skeleton } from "@/components/ui/kit";
 import { activityIcon } from "@/lib/api";
-import { FAMILY_LABEL, SPORT_COLORS, sportFamily, sportOf, type SportFamily } from "@/lib/sport";
+import { FAMILY_LABEL, SPORT_COLORS, activityTypeLabel, sportFamily, sportOf, type SportFamily } from "@/lib/sport";
 import { localISODate } from "@/lib/dates";
 import { loadTssLabel, type LoadTss } from "@/lib/load-tss";
 
@@ -21,12 +21,33 @@ interface Row extends LoadTss {
 }
 
 type Period = "3m" | "12m" | "all" | `y${number}`;
-type SortKey = "date" | "distance" | "time" | "speed" | "climb" | "hr" | "temp";
+type SortKey = "date" | "distance" | "time" | "speed" | "climb" | "hr" | "maxhr" | "start" | "load" | "temp";
 const SORTS: { key: SortKey; label: string }[] = [
   { key: "date", label: "Date" }, { key: "distance", label: "Distance" }, { key: "time", label: "Time" },
-  { key: "speed", label: "Pace" }, { key: "climb", label: "Climb" }, { key: "hr", label: "Heart rate" },
+  { key: "speed", label: "Pace" }, { key: "climb", label: "Climb" }, { key: "hr", label: "Avg HR" },
+  { key: "maxhr", label: "Max HR" }, { key: "start", label: "Start time" }, { key: "load", label: "Load" },
   { key: "temp", label: "Temperature" },
 ];
+
+// When it started (local clock): the activity's start_time is local ("2026-12-07 07:42:15")
+type DayPart = "early" | "morning" | "midday" | "afternoon" | "evening" | "night";
+const DAY_PARTS: { key: DayPart; label: string; from: number; to: number }[] = [
+  { key: "early", label: "Before 7", from: 0, to: 7 }, { key: "morning", label: "7–11", from: 7, to: 11 },
+  { key: "midday", label: "11–14", from: 11, to: 14 }, { key: "afternoon", label: "14–18", from: 14, to: 18 },
+  { key: "evening", label: "18–21", from: 18, to: 21 }, { key: "night", label: "After 21", from: 21, to: 24 },
+];
+const startHour = (r: Row): number | null => {
+  const m = /[ T](\d{2}):(\d{2})/.exec(r.start_time ?? "");
+  return m ? Number(m[1]) + Number(m[2]) / 60 : null;
+};
+type Range = { lo: string; hi: string };
+const inRange = (v: number | null, rg: Range, scale = 1) => {
+  const lo = parseFloat(rg.lo), hi = parseFloat(rg.hi);
+  if (isNaN(lo) && isNaN(hi)) return true;
+  if (v == null) return false;
+  return (isNaN(lo) || v >= lo * scale) && (isNaN(hi) || v <= hi * scale);
+};
+const NO_RANGE: Range = { lo: "", hi: "" };
 const SIMILAR = 0.25;                     // ±25 % distance (or time, without distance)
 
 const secs = (r: Row) => r.moving_time_seconds || r.duration_seconds || 0;
@@ -55,6 +76,9 @@ function value(r: Row, k: SortKey): number {
     case "speed": return speed(r);
     case "climb": return r.elevation_gain_meters ?? 0;
     case "hr": return r.avg_heart_rate ?? 0;
+    case "maxhr": return r.max_heart_rate ?? 0;
+    case "start": return startHour(r) ?? -1;
+    case "load": return r.load_tss ?? r.training_stress_score ?? 0;
     case "temp": return r.temp_c ?? -99;
   }
 }
@@ -125,7 +149,8 @@ function ActivityLine({ r, ref_, mark, picking, picked, onPick }: {
           {mark === "similar" && <span className="ml-2 text-[10px] uppercase tracking-widest text-[#F59E0B]">similar to this</span>}
         </p>
         <p className="text-xs text-[#71717A] tabular-nums truncate">
-          {[km != null ? `${km >= 100 ? Math.round(km) : km.toFixed(1)} km` : null, secs(r) ? dur(secs(r)) : null,
+          {[(r.start_time ?? "").slice(11, 16) || null,
+            km != null ? `${km >= 100 ? Math.round(km) : km.toFixed(1)} km` : null, secs(r) ? dur(secs(r)) : null,
             r.elevation_gain_meters ? `+${Math.round(r.elevation_gain_meters)} m` : null,
             r.avg_heart_rate ? `${r.avg_heart_rate} bpm` : null, r.avg_power_watts ? `${r.avg_power_watts} W` : null,
             r.temp_c != null ? `${Math.round(r.temp_c)}°` : null].filter(Boolean).join(" · ")}
@@ -219,6 +244,19 @@ function CompareTable({ rows, onClose, onRemove }: { rows: Row[]; onClose: () =>
   );
 }
 
+function RangeRow({ label, unit, v, set }: { label: string; unit: string; v: Range; set: (r: Range) => void }) {
+  const cls = "w-20 bg-[#18181B] border border-[#27272A] rounded-lg px-2 py-1 text-xs text-[#FAFAFA] tabular-nums placeholder:text-[#52525B] focus:outline-none focus:border-[#52525B]";
+  return (
+    <div className="flex items-center gap-2 text-xs text-[#71717A]">
+      <span className="w-20 shrink-0 text-[10px] uppercase tracking-widest text-[#52525B]">{label}</span>
+      <input inputMode="decimal" value={v.lo} onChange={(e) => set({ ...v, lo: e.target.value })} placeholder="min" className={cls} />
+      <span>–</span>
+      <input inputMode="decimal" value={v.hi} onChange={(e) => set({ ...v, hi: e.target.value })} placeholder="max" className={cls} />
+      <span>{unit}</span>
+    </div>
+  );
+}
+
 /** Every activity, filterable and sortable. Compare: pick 2–4 to see them side by side, or one to find similar ones. */
 export function ActivityList() {
   const [family, setFamily] = useState<SportFamily | null>(null);
@@ -232,11 +270,25 @@ export function ActivityList() {
   const [similarTo, setSimilarTo] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(60);
+  const [parts, setParts] = useState<DayPart[]>([]);
+  const [type, setType] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const [distR, setDistR] = useState<Range>(NO_RANGE);     // km
+  const [timeR, setTimeR] = useState<Range>(NO_RANGE);     // minutes
+  const [hrR, setHrR] = useState<Range>(NO_RANGE);         // avg bpm
 
-  useEffect(() => {
+  useEffect(() => {                  // deep links: ?sport=run&type=lap_swimming&when=morning&period=all&sort=hr
     const p = new URLSearchParams(window.location.search);
     const sp = p.get("sport") as SportFamily | null;
     if (sp && sp in FAMILY_LABEL) setFamily(sp);
+    const t = p.get("type");
+    if (t) { setType(t); setFamily(sportFamily(t)); }
+    const w = (p.get("when") ?? "").split(",").filter((x): x is DayPart => DAY_PARTS.some((d) => d.key === x));
+    if (w.length) setParts(w);
+    const per = p.get("period");
+    if (per && /^(3m|12m|all|y\d{4})$/.test(per)) setPeriod(per as Period);
+    const so = p.get("sort") as SortKey | null;
+    if (so && SORTS.some((x) => x.key === so)) setSort(so);
     const from = p.get("from");
     if (from) setFromId(from);
   }, []);
@@ -263,8 +315,23 @@ export function ActivityList() {
     return (Object.keys(FAMILY_LABEL) as SportFamily[]).filter((f) => n[f]).map((f) => ({ f, n: n[f]! }));
   }, [rows]);
 
+  const types = useMemo(() => {
+    const n = new Map<string, number>();
+    rows.forEach((r) => {
+      if (r.activity_type && (!family || sportFamily(r.activity_type) === family)) n.set(r.activity_type, (n.get(r.activity_type) ?? 0) + 1);
+    });
+    return [...n.entries()].sort((a, b) => b[1] - a[1]);
+  }, [rows, family]);
+
   const shown = useMemo(() => {
     let out = rows.filter((r) => !family || sportFamily(r.activity_type) === family);
+    if (type) out = out.filter((r) => r.activity_type === type);
+    if (parts.length) {
+      const bands = DAY_PARTS.filter((d) => parts.includes(d.key));
+      out = out.filter((r) => { const h = startHour(r); return h != null && bands.some((b) => h >= b.from && h < b.to); });
+    }
+    out = out.filter((r) => inRange((r.distance_meters ?? 0) > 50 ? r.distance_meters : null, distR, 1000)
+      && inRange(secs(r) || null, timeR, 60) && inRange(r.avg_heart_rate, hrR));
     if (simRef) {
       const base = (simRef.distance_meters ?? 0) > 1000 ? "distance" : "time";
       const v0 = value(simRef, base);
@@ -274,7 +341,8 @@ export function ActivityList() {
     const needle = q.trim().toLowerCase();
     if (needle) out = out.filter((r) => `${r.name ?? ""} ${r.activity_type ?? ""}`.toLowerCase().includes(needle));
     return [...out].sort((a, b) => (value(a, sort) - value(b, sort)) * (asc ? 1 : -1));
-  }, [rows, family, simRef, q, sort, asc]);
+  }, [rows, family, type, parts, distR, timeR, hrR, simRef, q, sort, asc]);
+  const extraOn = !!type || [distR, timeR, hrR].some((rg) => rg.lo || rg.hi);
 
   function pick(id: string) {
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 4 ? p : [...p, id]));
@@ -319,7 +387,7 @@ export function ActivityList() {
             <CompareTable rows={pickedRows} onClose={() => setShowCompare(false)}
                           onRemove={(id) => { const left = picked.filter((x) => x !== id); setPicked(left); if (left.length < 2) setShowCompare(false); }} />
           ) : (
-            <Hero eyebrow={simRef ? `Similar to ${simRef.name ?? "this one"}` : family ? FAMILY_LABEL[family] : "All sports"}
+            <Hero eyebrow={simRef ? `Similar to ${simRef.name ?? "this one"}` : type ? activityTypeLabel(type) : family ? FAMILY_LABEL[family] : "All sports"}
                   value={shown.length} unit={shown.length === 1 ? "activity" : "activities"}
                   sub={[km >= 1 ? `${Math.round(km).toLocaleString("en-GB")} km` : null, hours ? `${Math.round(hours)} h` : null,
                         simRef ? `same sport, within ±${SIMILAR * 100} % of its ${(simRef.distance_meters ?? 0) > 1000 ? "distance" : "time"}` : null]
@@ -339,9 +407,9 @@ export function ActivityList() {
           ) : (
             <div className="space-y-3">
               <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <Pill on={family === null} onClick={() => setFamily(null)}>All</Pill>
+                <Pill on={family === null} onClick={() => { setFamily(null); setType(null); }}>All</Pill>
                 {present.map(({ f, n }) => (
-                  <Pill key={f} on={family === f} onClick={() => setFamily(family === f ? null : f)}>
+                  <Pill key={f} on={family === f} onClick={() => { setFamily(family === f ? null : f); setType(null); }}>
                     {FAMILY_LABEL[f]} <span className="opacity-60 tabular-nums">{n}</span>
                   </Pill>
                 ))}
@@ -352,6 +420,35 @@ export function ActivityList() {
                 ))}
                 {years.slice(0, 6).map((y) => <Pill key={y} on={period === `y${y}`} onClick={() => setPeriod(`y${y}` as Period)}>{y}</Pill>)}
               </div>
+              <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden items-center">
+                <span className="text-[10px] uppercase tracking-widest text-[#52525B] mr-1 shrink-0">Started</span>
+                {DAY_PARTS.map((d) => (
+                  <Pill key={d.key} on={parts.includes(d.key)}
+                        onClick={() => setParts(parts.includes(d.key) ? parts.filter((x) => x !== d.key) : [...parts, d.key])}>
+                    {d.label}
+                  </Pill>
+                ))}
+                <Pill on={more || extraOn} onClick={() => setMore(!more)}><SlidersHorizontal size={11} />More</Pill>
+              </div>
+              {more && (
+                <Panel className="p-3 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="w-20 shrink-0 text-[10px] uppercase tracking-widest text-[#52525B]">Type</span>
+                    <select value={type ?? ""} onChange={(e) => setType(e.target.value || null)}
+                            className="flex-1 bg-[#18181B] border border-[#27272A] rounded-lg px-2 py-1 text-xs text-[#FAFAFA] focus:outline-none focus:border-[#52525B]">
+                      <option value="">Any {family ? FAMILY_LABEL[family].toLowerCase() : "type"}</option>
+                      {types.map(([t, n]) => <option key={t} value={t}>{activityTypeLabel(t)} ({n})</option>)}
+                    </select>
+                  </div>
+                  <RangeRow label="Distance" unit="km" v={distR} set={setDistR} />
+                  <RangeRow label="Duration" unit="min" v={timeR} set={setTimeR} />
+                  <RangeRow label="Avg HR" unit="bpm" v={hrR} set={setHrR} />
+                  {extraOn && (
+                    <button onClick={() => { setType(null); setDistR(NO_RANGE); setTimeR(NO_RANGE); setHrR(NO_RANGE); }}
+                            className="text-xs text-[#71717A] hover:text-[#A1A1AA] inline-flex items-center gap-1"><X size={11} />Clear these</button>
+                  )}
+                </Panel>
+              )}
             </div>
           )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

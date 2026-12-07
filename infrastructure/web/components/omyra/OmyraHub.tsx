@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Activity, Mountain, MountainSnow, CalendarRange, List, Zap, TrendingUp, Map, Droplet, Flame, Plus } from "lucide-react";
@@ -124,7 +125,14 @@ export function OmyraHub() {
       {tab === "plan" && <OmyraTab />}
       {tab === "fuel" && <FuelTab />}
       {tab === "streaks" && <ActivityStreaks />}
-      {tab === "log" && <Block title="Training log"><TrainingLogCalendar /></Block>}
+      {tab === "log" && (
+        <Block title="Training log">
+          <div className="flex justify-end -mt-1 mb-2">
+            <Link href="/activities" className="text-xs text-[#71717A] hover:text-[#A1A1AA]">Find &amp; filter activities →</Link>
+          </div>
+          <TrainingLogCalendar />
+        </Block>
+      )}
       {tab === "load" && (
         <section className="space-y-6">
           <Block title="Fitness & freshness" note="Fitness (42-day load), fatigue (7-day load) and form. Tap a day to see what drove it.">
