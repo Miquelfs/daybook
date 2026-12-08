@@ -13,7 +13,7 @@ from domains.training.plan_templates.mallorca_312 import ftp_test
 def session(stype, structure, minutes, day=None, sid=1, zone="Z3", discipline="cycling"):
     return {"id": sid, "session_type": stype, "discipline": discipline, "intensity_zone": zone,
             "duration_min": minutes, "effective_duration_min": minutes, "structure_json": json.dumps(structure),
-            "session_date": day or date.today().isoformat()}
+            "session_date": day or max(date.today().isoformat(), "2026-12-09")}   # the fitted steps (session_fit)
 
 
 CLIMB = [{"kind": "steady", "label": "Warm-up", "duration_min": 15, "zone": "Z1"},
@@ -51,9 +51,9 @@ class WorkoutTextTest(unittest.TestCase):
         st, eff = trimmed_structure(s)
         total = sum(x.get("duration_min") or x["reps"] * (x["work_min"] + x["rest_min"]) for x in st)
         self.assertEqual(eff, 54)
-        self.assertLessEqual(total, 54 + 26)            # within one repeat of the target
-        self.assertEqual(st[1]["reps"], 2)
-        self.assertEqual(st[0]["duration_min"], 5)
+        self.assertEqual(total, 54)                     # exactly the session — as few repeats dropped as it takes
+        self.assertEqual(st[1]["reps"], 1)
+        self.assertEqual(st[0]["duration_min"], 20)     # the freed time warms up properly
 
 
 class FullLengthTest(unittest.TestCase):
@@ -62,13 +62,14 @@ class FullLengthTest(unittest.TestCase):
     def total(self, st):
         return sum(x.get("duration_min") or x["reps"] * (x["work_min"] + x["rest_min"]) for x in st)
 
-    def test_endurance_block_before_the_cool_down(self):
+    def test_longer_warm_up_then_an_aerobic_block(self):
         st, eff = trimmed_structure(session("Cycling - Threshold (trainer)", CLIMB, 120))   # steps: 103
         self.assertEqual(self.total(st), 120)
-        self.assertEqual((st[-2]["label"], st[-2]["zone"], st[-2]["duration_min"]), ("Endurance", "Z2", 17))
+        self.assertEqual(st[0]["duration_min"], 20)
+        self.assertEqual((st[-2]["label"], st[-2]["zone"], st[-2]["duration_min"]), ("Aerobic block", "Z2", 12))
         self.assertEqual(st[-1]["label"], "Cool-down")
         text, mins = ip.build_text(session("Cycling - Threshold (trainer)", CLIMB, 120))
-        self.assertIn("- Endurance 17m", text)
+        self.assertIn("- Aerobic block 12m", text)
 
     def test_aerobic_finish_grows(self):
         vo2 = [{"kind": "steady", "label": "Warm-up", "duration_min": 15, "zone": "Z1"},
@@ -81,11 +82,12 @@ class FullLengthTest(unittest.TestCase):
         t = ftp_test()
         st, _ = trimmed_structure(session(t["type"], t["structure"], 68))
         self.assertEqual(self.total(st), 68)
-        self.assertNotIn("Endurance", [x.get("label") for x in st])
+        self.assertNotIn("Aerobic block", [x.get("label") for x in st])
 
-    def test_a_couple_of_minutes_is_left_alone(self):
+    def test_a_couple_of_minutes_go_to_the_warm_up(self):
         st, _ = trimmed_structure(session("Cycling - Threshold (trainer)", CLIMB, 105))
-        self.assertEqual(self.total(st), 103)
+        self.assertEqual(self.total(st), 105)
+        self.assertEqual(st[0]["duration_min"], 17)
 
 
 class FakeClient:

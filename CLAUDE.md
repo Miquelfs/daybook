@@ -189,8 +189,12 @@ sport (`activity_duplicates` keeps the dropped copy so a resync skips it), re-ma
 days (`domains/training/autolink.py`) and recomputes training load from there. Estimated ride power uses a per-ride
 bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip from the power card).
 
-Prescribed steps everywhere (plan, day, activity) are `workout_push.prescribed()` — what MyWhoosh / the watch got, filled
-or trimmed to the session's length. `domains/health/workout_blocks.py` reads a trainer ride as steady blocks and lays those
+Prescribed steps everywhere (plan, day, activity, both pushes) are `workout_push.prescribed()` → `trimmed_structure` →
+`domains/training/session_fit.fit`: the steps always sum to the day's minutes, by design — longer: a test's cool-down /
+the session's own aerobic block grows, else the warm-up to 20' then an "Aerobic block" (Z2) after the set; shorter: aerobic
+blocks, cool-down, warm-up, then as few reps as it takes. No generic filler. Sessions dated before 2026-12-09 keep the
+old fill (`session_fit.legacy`, what the trainer was sent then). A template session is never shorter than its own steps
+(mallorca_312 `_sess`); `session_fit.repair` (API startup) lengthens pending rows that are. `domains/health/workout_blocks.py` reads a trainer ride as steady blocks and lays those
 steps on the recording (done / partial / skipped, power per step); Planned vs actual judges a structured session on its work steps.
 
 Course rehearsals: a template session can name a route (`"route": stem` → `domains/training/plan_templates/routes/<stem>.gpx`).

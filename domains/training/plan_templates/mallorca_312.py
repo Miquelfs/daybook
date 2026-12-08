@@ -58,6 +58,10 @@ def _intervals(label, reps, work_min, rest_min, work_zone, rest_zone="Z1", cue=N
 
 
 def _sess(type_, duration, zone, structure, role, optional=False):
+    # never shorter than its own steps: 4× 15 sweet spot with a 15' warm-up and a 10' cool-down is
+    # 105', not 90' with a repeat silently dropped (session_fit fits the steps to the day's minutes)
+    from domains.training.session_fit import total
+    duration = max(duration, round(total(structure)))
     d = {"type": type_, "duration": duration, "intensity_zone": zone,
          "structure": structure, "role": role}
     if optional:

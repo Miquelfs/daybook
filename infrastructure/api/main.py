@@ -305,6 +305,8 @@ def _run_migrations() -> None:
         from domains.training import plan_routes as _plan_routes
         _cpr = _get_conn()
         print(f"[startup] plan routes: {_plan_routes.sync(_cpr)}")
+        from domains.training import session_fit as _session_fit
+        print(f"[startup] sessions lengthened to their steps: {_session_fit.repair(_cpr)}")
         _cpr.close()
     except Exception as e:                       # noqa: BLE001 — never block the API on it
         print(f"[startup] plan routes failed: {e}")

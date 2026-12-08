@@ -29,6 +29,17 @@ def _session():
 
 # 8 Dec 2026, MyWhoosh "312 · Threshold 88'": cool-down skipped
 TODAY = [(15 * 60, 120), (15 * 60, 250), (5 * 60, 166), (15 * 60, 250), (28 * 60, 164)]
+# the same session as it's prescribed now: 20' warm-up, 2× (15 + 5), 18' aerobic block, cool-down skipped
+NOW = [(20 * 60, 120), (15 * 60, 250), (5 * 60, 166), (15 * 60, 250), (23 * 60, 164)]
+
+
+class HistoryTest(unittest.TestCase):
+    def test_a_ride_from_before_keeps_the_steps_it_was_given(self):
+        s1, mv = _ride(TODAY)
+        out = wb.steps(wb.plan_steps({**_session(), "session_date": "2026-12-08"}), s1, mv, 250, "ride")
+        self.assertEqual(out["offset_s"], 0)
+        self.assertEqual([r["status"] for r in out["rows"]], ["done"] * 6 + ["skipped"])
+        self.assertEqual(out["rows"][-2]["label"], "Endurance")
 
 
 class BlocksTest(unittest.TestCase):
@@ -45,10 +56,11 @@ class PrescribedTest(unittest.TestCase):
         st = prescribed(_session())
         mins = [s.get("duration_min") or s["reps"] * (s["work_min"] + s["rest_min"]) for s in st]
         self.assertEqual(sum(mins), 88)                                   # not 65
-        self.assertEqual([s["label"] for s in st][-2:], ["Endurance", "Cool-down"])
+        self.assertEqual(st[0]["duration_min"], 20)
+        self.assertEqual([(s["label"], s.get("duration_min")) for s in st][-2:], [("Aerobic block", 18), ("Cool-down", 10)])
 
     def test_steps_against_the_ride(self):
-        s1, mv = _ride(TODAY)
+        s1, mv = _ride(NOW)
         out = wb.steps(wb.plan_steps(_session()), s1, mv, 250, "ride")
         rows = out["rows"]
         self.assertEqual([r["status"] for r in rows], ["done"] * 6 + ["skipped"])
@@ -58,7 +70,7 @@ class PrescribedTest(unittest.TestCase):
         self.assertEqual(out["work"]["avg_w"], 250)
 
     def test_slides_a_recording_started_early(self):
-        s1, mv = _ride(TODAY, start_pad=90)
+        s1, mv = _ride(NOW, start_pad=90)
         out = wb.steps(wb.plan_steps(_session()), s1, mv, 250, "ride")
         self.assertEqual(out["offset_s"], 90)
         self.assertEqual(out["work"]["verdict"], "on")

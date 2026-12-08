@@ -109,57 +109,19 @@ def _target(zone: str, indoor: bool, tg: dict) -> dict:
 
 
 def trimmed_structure(session: dict) -> tuple[list[dict], int]:
-    """(steps, effective minutes): the session's structure, with a shortened session
-    (coach / roster / volume factor) trimming its main steady block. Shared with
-    the Intervals.icu → MyWhoosh push."""
+    """(steps, effective minutes): the session's structure fitted to the minutes it has on the day
+    (domains.training.session_fit — designed, never a filler). Shared by the watch push, the
+    Intervals.icu → MyWhoosh push, what the plan shows and the ride analysis."""
+    from domains.training.session_fit import FIT_SINCE, fit, legacy, total
     structure = json.loads(session["structure_json"]) if session.get("structure_json") else None
     structure = as_ridden(structure, session.get("session_type"), session.get("intensity_zone"))
     if not structure:
         structure = [{"kind": "steady", "label": session["session_type"], "duration_min": session["effective_duration_min"]
                       or session["duration_min"], "zone": session["intensity_zone"]}]
-    def rep_min(s: dict) -> int:
-        return (s.get("work_min") or 0) + (s.get("rest_min") or 0)
-
-    planned = sum(s.get("duration_min") or (s.get("reps", 1) * rep_min(s))
-                  for s in structure if s.get("kind") in ("steady", "intervals"))
-    eff = session["effective_duration_min"] or session["duration_min"] or planned
-    cut = max(0, planned - eff)
-    if cut:
-        structure = list(structure)
-        steady_idx = [i for i, s in enumerate(structure) if s.get("kind") == "steady"]
-        if steady_idx:
-            i = max(steady_idx, key=lambda i: structure[i].get("duration_min") or 0)
-            before = structure[i].get("duration_min") or 0
-            structure[i] = dict(structure[i], duration_min=max(5, before - cut))
-            cut -= before - structure[i]["duration_min"]
-        # Still too long (warm-up already at its floor): drop whole repeats of the main set
-        reps_idx = [i for i, s in enumerate(structure) if s.get("kind") == "intervals" and (s.get("reps") or 1) > 1]
-        if cut > 0 and reps_idx:
-            i = max(reps_idx, key=lambda i: structure[i]["reps"] * rep_min(structure[i]))
-            # nearest whole number of repeats; a tie keeps the extra repeat
-            drop = min(structure[i]["reps"] - 1, round(cut / max(1, rep_min(structure[i])) - 0.01))
-            structure[i] = dict(structure[i], reps=structure[i]["reps"] - drop)
-    # Longer than its steps (templates whose steps don't fill the session, a plan that lengthened it):
-    # the rest is Zone 2 — an aerobic finish grows, else an endurance block goes in before the cool-down
-    # (a test only gets a longer cool-down). Without it MyWhoosh / the watch ran 5–20 min short.
-    extra = eff - sum(s.get("duration_min") or (s.get("reps", 1) * rep_min(s))
-                      for s in structure if s.get("kind") in ("steady", "intervals"))
-    if extra >= 3:
-        structure = list(structure)
-        last_cool = len(structure) - 1 if structure and structure[-1].get("kind") == "steady" \
-            and structure[-1].get("zone") == "Z1" and len(structure) > 1 else None
-        z2 = [i for i, s in enumerate(structure) if s.get("kind") == "steady" and s.get("zone") == "Z2" and i > 0]
-        if (session.get("session_type") or "").lower().startswith("test") and last_cool is not None:
-            structure[last_cool] = dict(structure[last_cool], duration_min=structure[last_cool]["duration_min"] + extra)
-        elif z2:
-            i = max(z2, key=lambda i: structure[i].get("duration_min") or 0)
-            structure[i] = dict(structure[i], duration_min=(structure[i].get("duration_min") or 0) + extra)
-        else:
-            block = {"kind": "steady", "label": "Endurance", "duration_min": extra, "zone": "Z2",
-                     "cue": "steady Zone 2 to the session's full length"}
-            at = last_cool if last_cool is not None else len(structure)
-            structure.insert(at, block)
-    return structure, eff
+    eff = session["effective_duration_min"] or session["duration_min"] or round(total(structure))
+    if (session.get("session_date") or "9999") < FIT_SINCE:          # a ride from before: the steps it was given
+        return legacy(structure, eff, session.get("session_type")), eff
+    return fit(structure, eff, session.get("session_type"), session.get("discipline")), eff
 
 
 def prescribed(session) -> list | None:
