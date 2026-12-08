@@ -89,7 +89,7 @@ export function OmyraHub() {
           <div className="flex items-center gap-3">
             <button onClick={() => setShowAdd(true)}
                     className="inline-flex items-center gap-1 text-xs bg-[#F59E0B]/10 border border-[#F59E0B]/30 text-[#F59E0B] hover:bg-[#F59E0B]/20 rounded-lg px-3 py-1.5 transition-colors">
-              <Plus size={13} />Log
+              <Plus size={13} />Add
             </button>
             <button onClick={() => select("coll")} title="Open Coll — the bike computer"
                     className="group flex flex-col items-center gap-0.5 transition-transform hover:scale-105 active:scale-95">
@@ -118,7 +118,10 @@ export function OmyraHub() {
       {tab === "streaks" && <ActivityStreaks />}
       {tab === "log" && (
         <Block title="Training log">
-          <div className="flex justify-end -mt-1 mb-2">
+          <div className="flex items-center justify-between gap-3 -mt-1 mb-2">
+            <button onClick={() => setShowAdd(true)} className="text-xs text-[#F59E0B] hover:text-[#D97706]">
+              + Add activity · MyWhoosh .fit / Intervals.icu
+            </button>
             <Link href="/activities" className="text-xs text-[#71717A] hover:text-[#A1A1AA]">Find &amp; filter activities →</Link>
           </div>
           <TrainingLogCalendar />

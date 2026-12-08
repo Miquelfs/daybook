@@ -190,7 +190,7 @@ days (`domains/training/autolink.py`) and recomputes training load from there. E
 bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip from the power card).
 
 Trainer-app rides without the watch (MyWhoosh …): `domains/health/trainer_import.py` makes a `source='trainer'`,
-`indoor_cycling` activity from the .fit alone (`POST /activities/import-fit`, the Omyra **Log** sheet) or from
+`indoor_cycling` activity from the .fit alone (`POST /activities/import-fit`, the Omyra **+ Add** sheet, also in the Log tab) or from
 Intervals.icu (`--pull`, hourly `step trainer_pull`, + "Pull from Intervals.icu" → `POST /activities/import-intervals`:
 rides not from Garmin/Strava, original file). If the watch recorded it too the file merges into the watch's
 (`fit_import.attach`); a watch copy synced later absorbs it (`trainer_import.reconcile`, after the Garmin sync). Raw files
