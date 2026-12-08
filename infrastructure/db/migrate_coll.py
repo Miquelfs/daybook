@@ -115,6 +115,10 @@ def migrate(conn) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(coll_courses)")}
     if "start_time" not in cols:                     # when you set off (HH:MM): the forecast's ETAs
         conn.execute("ALTER TABLE coll_courses ADD COLUMN start_time TEXT")
+    if "progress_pct" not in cols:                   # how far a build is (0–100), never going back
+        conn.execute("ALTER TABLE coll_courses ADD COLUMN progress_pct INTEGER")
+    if "build_started" not in cols:                  # when the build began: the page's "~n min left"
+        conn.execute("ALTER TABLE coll_courses ADD COLUMN build_started TEXT")
     conn.commit()
 
 

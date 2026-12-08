@@ -73,16 +73,7 @@ export function OmyraHub() {
   if (tab === "coll") {
     return (
       <>
-        <header className="mb-6">
-          <button onClick={() => select("training")}
-                  className="text-xs text-[#71717A] hover:text-[#A1A1AA] uppercase tracking-widest inline-block mb-3">
-            ← Omyra
-          </button>
-          <h1 className="sr-only">Coll</h1>
-          <CollLogo size={52} wordmark />
-          <p className="text-sm text-[#71717A] mt-2">Your bike computer — routes out, rides back</p>
-        </header>
-        <CollTab />
+        <CollTab onBack={() => select("training")} />
       </>
     );
   }

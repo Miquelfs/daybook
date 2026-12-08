@@ -3,14 +3,15 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, ChevronRight, Cpu, Route as RouteIcon } from "lucide-react";
-import { Hero, Skeleton, TabBar } from "@/components/ui/kit";
+import { Hero, Panel, Skeleton, TabBar } from "@/components/ui/kit";
 import { GradeProfile } from "@/components/training/StageProfile";
 import { collApi, COLL_KEYS, type CollCourse, type CollDevice } from "@/lib/coll-api";
 import { RouteDetail } from "@/components/omyra/coll/RouteDetail";
 import { RoutesView } from "@/components/omyra/coll/RoutesView";
 import { RidesView } from "@/components/omyra/coll/RidesView";
 import { DeviceView } from "@/components/omyra/coll/DeviceView";
-import { ago, daysTo, fmtDur, routeState, StateTag, whenText } from "@/components/omyra/coll/parts";
+import { ago, BuildProgress, daysTo, fmtDur, routeState, StateTag, whenText } from "@/components/omyra/coll/parts";
+import { CollMark } from "@/components/omyra/coll/CollLogo";
 
 type View = "routes" | "rides" | "device";
 const VIEWS = [
@@ -21,7 +22,7 @@ const VIEWS = [
 
 function SyncBadge({ device }: { device: CollDevice | null | undefined }) {
   return (
-    <div className="text-right">
+    <div className="text-right shrink-0">
       <p className="inline-flex items-center gap-1.5 text-xs text-[#A1A1AA]">
         <span className={`w-1.5 h-1.5 rounded-full ${device?.seen_at ? "bg-[#22C55E]" : "bg-[#3F3F46]"}`} />
         {device?.seen_at ? `Synced ${ago(device.seen_at)}` : "Not synced yet"}
@@ -32,7 +33,30 @@ function SyncBadge({ device }: { device: CollDevice | null | undefined }) {
 }
 
 /** Coll — the bike computer. Routes go out (GPX → converted → on Coll), rides come back. */
-export function CollTab() {
+/** Page header: back to Omyra, the mark + name, and Coll's last sync on the right. */
+function Header({ device, onBack }: { device: CollDevice | null | undefined; onBack?: () => void }) {
+  return (
+    <header className="mb-6">
+      {onBack && (
+        <button onClick={onBack} className="text-xs text-[#71717A] hover:text-[#A1A1AA] uppercase tracking-widest mb-4 block">
+          ← Omyra
+        </button>
+      )}
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <CollMark size={40} />
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-tight leading-tight">Coll</h1>
+            <p className="text-sm text-[#71717A] truncate">Your bike computer — routes out, rides back</p>
+          </div>
+        </div>
+        <SyncBadge device={device} />
+      </div>
+    </header>
+  );
+}
+
+export function CollTab({ onBack }: { onBack?: () => void } = {}) {
   const qc = useQueryClient();
   const building = (q: { state: { data?: CollCourse[] } }) =>
     q.state.data?.some((c) => c.status === "pending" || c.status === "building") ? 5000 : false;
@@ -59,11 +83,12 @@ export function CollTab() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  if (!courses || !settings) return <Skeleton h={420} />;
+  if (!courses || !settings) return <><Header device={device} onBack={onBack} /><Skeleton h={420} /></>;
 
   const current = open != null ? courses.find((c) => c.id === open) : null;
   if (current) {
-    return <RouteDetail course={current} settings={settings} onBack={() => openRoute(null)} onChange={refresh} />;
+    return <><Header device={device} onBack={onBack} />
+      <RouteDetail course={current} settings={settings} onBack={() => openRoute(null)} onChange={refresh} /></>;
   }
 
   const dateOf = (c: CollCourse) => c.brief?.date ?? c.session_date;
@@ -71,8 +96,12 @@ export function CollTab() {
     .filter((c) => dateOf(c) && daysTo(dateOf(c)!) >= 0)
     .sort((a, b) => dateOf(a)!.localeCompare(dateOf(b)!))[0];
   const onColl = courses.filter((c) => c.on_coll === "yes").length;
+  const converting = courses.filter((c) => c.status === "building" || c.status === "pending")
+    .sort((a, b) => Number(b.status === "building") - Number(a.status === "building"));
 
   return (
+    <>
+    <Header device={device} onBack={onBack} />
     <div className="space-y-6">
       {next?.brief ? (
         <button onClick={() => openRoute(next.id)} className="block w-full text-left group">
@@ -82,7 +111,7 @@ export function CollTab() {
                   {` · +${next.brief.climb_m.toLocaleString("en-GB")} m · ≈ ${fmtDur(next.brief.est_minutes)}`}
                   {next.brief.carry?.carbs_g ? ` · ${next.brief.carry.carbs_g} g carbs to carry` : ""}
                 </>}
-                right={<SyncBadge device={device} />}>
+>
             {next.brief.profile.length > 2 && <div className="mt-4"><GradeProfile profile={next.brief.profile} compact height={40} /></div>}
             <div className="mt-3 flex items-center justify-between">
               <StateTag step={routeState(next)} />
@@ -94,8 +123,23 @@ export function CollTab() {
         </button>
       ) : (
         <Hero eyebrow="On Coll" value={onColl} unit={onColl === 1 ? "route" : "routes"}
-              sub="Nothing dated coming up — import a route or give a ride in the plan a GPX."
-              right={<SyncBadge device={device} />} />
+              sub="Nothing dated coming up — import a route or give a ride in the plan a GPX." />
+      )}
+
+      {converting.length > 0 && (
+        <Panel className="divide-y divide-[#18181B] overflow-hidden">
+          {converting.map((c) => (
+            <button key={c.id} onClick={() => openRoute(c.id)} className="w-full text-left px-4 py-3 hover:bg-[#18181B] transition-colors">
+              <div className="flex items-center justify-between gap-3 mb-2">
+                <p className="text-sm font-medium truncate">{c.name}</p>
+                <span className="text-[10px] text-[#52525B] uppercase tracking-widest shrink-0">
+                  {c.status === "building" ? "Converting" : "Queued"}
+                </span>
+              </div>
+              <BuildProgress c={c} />
+            </button>
+          ))}
+        </Panel>
       )}
 
       <TabBar tabs={VIEWS} value={view} onChange={setView} />
@@ -106,5 +150,6 @@ export function CollTab() {
         {view === "device" && <DeviceView device={device ?? null} settings={settings} />}
       </div>
     </div>
+    </>
   );
 }

@@ -12,7 +12,7 @@ import { CollMap } from "@/components/omyra/CollMap";
 import { WeatherPanel } from "./WeatherPanel";
 import { collApi, COLL_KEYS, turnText, type CollCourse, type CollSettings } from "@/lib/coll-api";
 import {
-  field, fmtDate, fmtDur, fmtKm, FuelChips, Group, quiet, routeSteps, Select, Stepper, whenText,
+  BuildProgress, field, fmtDate, fmtDur, fmtKm, FuelChips, Group, quiet, routeSteps, Select, Stepper, whenText,
 } from "./parts";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -88,7 +88,7 @@ export function RouteDetail({ course, settings, onBack, onChange }: {
             sub={b ? <>+{b.climb_m.toLocaleString("en-GB")} m climbing · ≈ {fmtDur(b.est_minutes)} riding at {kmh} km/h</> : null}>
         <div className="mt-5 pt-4 border-t border-[#18181B]">
           <Stepper steps={steps} />
-          {c.status === "building" && <p className="text-xs text-[#F59E0B] mt-3 text-center truncate">{c.progress?.trim() || "Converting…"}</p>}
+          {(c.status === "building" || c.status === "pending") && <div className="mt-4"><BuildProgress c={c} /></div>}
           {c.status === "failed" && <p className="text-xs text-rose-400 mt-3 text-center">{c.error}</p>}
           {course.on_coll === "next sync" && c.status === "ready" &&
             <p className="text-xs text-[#71717A] mt-3 text-center">Coll takes it the next time it syncs at home.</p>}

@@ -28,7 +28,7 @@ function esc(s: string) {
  * dark = not on Coll); tap one to open it. Course: its line, each turn prompt (amber = KEEP, the ones to
  * check) and the waypoints from the pack; `focus` (a prompt's index) flies there and opens it.
  */
-export function CollMap({ lines, selected, onSelect, pack, turns, focus, height = "300px", bare = false }: {
+export function CollMap({ lines, selected, onSelect, pack, turns, focus, height = "300px", bare = false, fitIds }: {
   lines: CollLine[];
   selected?: number | null;
   onSelect?: (id: number) => void;
@@ -38,6 +38,8 @@ export function CollMap({ lines, selected, onSelect, pack, turns, focus, height 
   height?: string;
   /** no border / rounding: the map as the top of a Panel */
   bare?: boolean;
+  /** with nothing selected, frame only these routes (the ones coming up), not every route ever imported */
+  fitIds?: number[];
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -77,7 +79,7 @@ export function CollMap({ lines, selected, onSelect, pack, turns, focus, height 
       const pts = (poly.decode(c.polyline) as number[][]).map((p) => [p[0], p[1]] as [number, number]);
       if (!pts.length) continue;
       const sel = c.id === selected;
-      if (sel || selected == null) bounds.push(...pts);
+      if (sel || (selected == null && (!fitIds?.length || fitIds.includes(c.id)))) bounds.push(...pts);
       if (sel) L.polyline(pts, { color: "#FFFFFF", weight: 8, opacity: 0.9 }).addTo(group);
       const line = L.polyline(pts, {
         color: sel ? AMBER : c.synced ? ON : OFF, weight: sel ? 4 : 3, opacity: sel ? 1 : 0.9,
@@ -114,14 +116,14 @@ export function CollMap({ lines, selected, onSelect, pack, turns, focus, height 
         }).bindPopup(`<b>${k.label}</b> · ${esc(w.name || "")}`).addTo(group);
       }
     }
-    const key = `${selected ?? "all"}:${lines.length}`;
+    const key = `${selected ?? "all"}:${lines.length}:${fitIds?.join(",") ?? ""}`;
     if (bounds.length && fitKey.current !== key) {          // refit only when what's shown changes
       fitKey.current = key;
       map.fitBounds(L.latLngBounds(bounds), { padding: [24, 24] });
     }
   }
 
-  useEffect(() => { draw(); }, [lines, selected, pack, turns]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { draw(); }, [lines, selected, pack, turns, fitIds?.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (focus == null || !pack?.turns[focus] || !mapRef.current) return;

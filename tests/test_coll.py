@@ -1031,3 +1031,18 @@ class OverpassBusy(unittest.TestCase):
             osm.urllib.request.urlopen = real
         self.assertEqual(data["elements"][0]["id"], 7)
         self.assertEqual(answers, [])                              # took three tries, not the first "empty" one
+
+
+class BuildProgress(unittest.TestCase):
+    def test_percent_from_the_log(self):
+        from domains.coll.courses import progress_pct as P
+        self.assertEqual(P("Mallorca: 313.0 km, 0 waypoints", 0), 0)
+        self.assertEqual(P("  roads 1/49", 0), 3)
+        p = P("  roads 25/49", 3)
+        self.assertEqual(p, 48)
+        self.assertEqual(P("  map server maps.mail.ru busy (HTTP Error 504); trying again in 40 s", p), p)
+        self.assertEqual(P("  roads 25a: still busy — fetching it in two halves", p), p)
+        self.assertEqual(P("  roads 10/49", p), p)                  # never back
+        last = P("  roads 49/49", p)
+        self.assertEqual(last, 93)
+        self.assertEqual(P("matched 98 %", last), 96)

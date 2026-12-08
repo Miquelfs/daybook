@@ -150,3 +150,35 @@ export function Group({ title, right, children }: { title: string; right?: React
     </div>
   );
 }
+
+/** A route being converted: a bar, the percentage, roughly how long is left and what it's doing. */
+export function BuildProgress({ c, compact = false }: {
+  c: Pick<CollCourse, "status" | "progress" | "progress_pct" | "build_started">; compact?: boolean;
+}) {
+  if (c.status === "pending") {
+    return <p className="text-[11px] text-[#71717A]">Queued — converts after the route ahead of it</p>;
+  }
+  const pct = Math.max(0, Math.min(100, c.progress_pct ?? 0));
+  const msg = c.progress?.trim() ?? "";
+  const busy = /busy|retry|trying again|timed? ?out|50\d/i.test(msg);
+  let left: string | null = null;
+  if (c.build_started && pct >= 5 && pct < 100) {
+    const spent = (Date.now() - new Date(c.build_started).getTime()) / 60000;
+    const rest = Math.round((spent * (100 - pct)) / pct);
+    if (spent > 0.5 && rest >= 0) left = rest < 1 ? "under a minute left" : `~${rest} min left`;
+  }
+  const roads = msg.match(/roads (\d+)\/(\d+)/);
+  const what = busy ? "map server busy — retrying" : roads ? `map data ${roads[1]} of ${roads[2]}` : msg || "starting";
+  return (
+    <div className={compact ? "" : "w-full"}>
+      <div className="h-1.5 rounded-full bg-[#27272A] overflow-hidden">
+        <div className={`h-full rounded-full transition-all duration-700 ${busy ? "bg-[#F59E0B]/50" : "bg-[#F59E0B]"}`}
+             style={{ width: `${Math.max(2, pct)}%` }} />
+      </div>
+      <div className="flex items-center justify-between gap-3 mt-1.5 text-[11px] tabular-nums">
+        <span className="text-[#F59E0B] font-medium">{pct} %</span>
+        <span className="text-[#71717A] truncate">{what}{left && !busy ? ` · ${left}` : ""}</span>
+      </div>
+    </div>
+  );
+}

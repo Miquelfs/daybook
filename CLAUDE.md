@@ -119,7 +119,7 @@ cards. Anything naming a day, place, activity or trip links to it.
 Coll (`~/Desktop/ciclocomputer`) syncs with Daybook through `/coll/*` (`infrastructure/api/routers/coll.py`,
 `domains/coll/`, Omyra → the round Coll badge next to Log; full-page, `/omyra?tab=coll`). Contract: `ciclocomputer/docs/DAYBOOK.md`. `domains/coll/coursepack/` is
 vendored from `ciclocomputer/tools/coursepack` — change it there and copy it over (the pack format is shared with
-the firmware). Course builds run in their own process (`python -m domains.coll.worker`), never in the API. Device
+the firmware). Course builds run in their own process (`python -m domains.coll.worker`), never in the API; they report `progress_pct` (from the "roads n/N" log lines, `courses.progress_pct`) + `build_started`, shown as a bar with time left. Device
 endpoints need `COLL_TOKEN` in the Pi's `.env` (not synced by deploy — `.env` is excluded). Rides Coll uploads
 (`POST /coll/rides`, GPX or `.clg`; `domains/coll/rides.py`, `collog.py` vendored from `ciclocomputer/tools/`) become
 `source='coll'` activities; when the watch recorded the same ride, the Garmin activity wins (`reconcile` runs after the

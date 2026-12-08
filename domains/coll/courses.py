@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import os
 import sqlite3
 import subprocess
@@ -28,7 +29,7 @@ DATA = ROOT / "data" / "coll"
 CACHE = ROOT / "data" / "coursepack-cache"
 PACK_FORMAT = "COL1"                     # coursepack/pack.py magic; a new one rebuilds everything
 STATUSES = ("pending", "building", "ready", "failed")
-LIST_COLS = ("id, name, goal_id, session_id, auto, status, error, progress, pack_sha1, on_device, cutoffs, fuel_plan, start_time, "
+LIST_COLS = ("id, name, goal_id, session_id, auto, status, error, progress, progress_pct, build_started, pack_sha1, on_device, cutoffs, fuel_plan, start_time, "
              "summary_json, created_at, built_at, "
              "(SELECT session_date FROM plan_sessions p WHERE p.id = coll_courses.session_id) AS session_date")
 # Planned-session courses ride along from the day before (a ride past midnight) to three weeks out;
@@ -86,6 +87,21 @@ def build_pack(gpx_text: str, cache_dir: str | None = None, log=print) -> dict:
     return {"pack": data, "summary": summary, "turns": turns, "polyline": _thin_polyline(g["points"])}
 
 
+_ROADS = re.compile(r"roads (\d+)/(\d+)")
+
+
+def progress_pct(msg: str, prev: int = 0) -> int:
+    """How far the build is from its log line: fetching the roads box by box is nearly all of it
+    (3 → 95 %); the rest is quick. A "map server busy" line keeps the last value; never goes back."""
+    m = _ROADS.search(msg)
+    if m:
+        n, total = int(m.group(1)), max(1, int(m.group(2)))
+        return max(prev, round(3 + 92 * (n - 1) / total))
+    if prev >= 90 and "busy" not in msg:            # past the last box: matching and packing
+        return max(prev, 96)
+    return prev
+
+
 def build_next(conn: sqlite3.Connection, cache_dir: str | None = None, log=print) -> int | None:
     """Claim the oldest pending course, build it, store the result. Returns its id (None: nothing to do)."""
     row = conn.execute("SELECT id, gpx, gpx_sha1 FROM coll_courses WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
@@ -95,15 +111,19 @@ def build_next(conn: sqlite3.Connection, cache_dir: str | None = None, log=print
     if _copy_twin(conn, cid, row["gpx_sha1"]):       # built already for another day: no new build
         conn.commit()
         return cid
-    if conn.execute("UPDATE coll_courses SET status='building', error=NULL, progress=NULL "
+    if conn.execute("UPDATE coll_courses SET status='building', error=NULL, progress=NULL, progress_pct=0, "
+                    "build_started=strftime('%Y-%m-%dT%H:%M:%SZ','now') "
                     "WHERE id=? AND status='pending'", (cid,)).rowcount == 0:
         conn.commit()
         return cid                                   # someone else took it; look again
     conn.commit()
+    pct = 0
 
     def progress(msg: str) -> None:
+        nonlocal pct
         log(msg)
-        conn.execute("UPDATE coll_courses SET progress=? WHERE id=?", (str(msg)[:200], cid))
+        pct = progress_pct(str(msg), pct)
+        conn.execute("UPDATE coll_courses SET progress=?, progress_pct=? WHERE id=?", (str(msg)[:200], pct, cid))
         conn.commit()
 
     try:
@@ -126,7 +146,7 @@ def build_next(conn: sqlite3.Connection, cache_dir: str | None = None, log=print
 def recover(conn: sqlite3.Connection) -> int:
     """Only the worker holding the build lock calls this: a 'building' row then belongs to a dead
     worker (power cut, restart). Courses built with an older pack format are rebuilt too."""
-    n = conn.execute("UPDATE coll_courses SET status='pending', progress=NULL WHERE status='building'").rowcount
+    n = conn.execute("UPDATE coll_courses SET status='pending', progress=NULL, progress_pct=NULL WHERE status='building'").rowcount
     n += conn.execute("UPDATE coll_courses SET status='pending' WHERE status='ready' AND pack_format IS NOT ?",
                       (PACK_FORMAT,)).rowcount
     conn.execute("DELETE FROM coll_courses WHERE auto=1 AND session_id IS NULL")   # its session was deleted

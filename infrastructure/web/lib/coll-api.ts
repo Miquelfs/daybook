@@ -56,6 +56,8 @@ export interface CollCourse {
   status: CollStatus;
   error: string | null;
   progress: string | null;
+  progress_pct: number | null;   // 0–100 while building (roads box by box is most of it)
+  build_started: string | null;  // UTC ISO, when this build was claimed
   pack_sha1: string | null;
   on_device: boolean;
   cutoffs: string | null;
