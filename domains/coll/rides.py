@@ -327,13 +327,17 @@ def match_course(conn, name: str | None, points: list) -> dict | None:
 
 # ── the watch's copy ────────────────────────────────────────────────────────
 
-def _naive_local(s: str | None, tz: str) -> datetime | None:
+def _naive_local(s: str | None, tz: str, utc: bool = False) -> datetime | None:
+    """A stored start time as naive local time. Garmin rows hold startTimeGMT without a zone (utc=True);
+    Coll and trainer rows hold local time."""
     if not s:
         return None
     try:
         d = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if d.tzinfo is None and utc:
+        d = d.replace(tzinfo=timezone.utc)
     return d.astimezone(ZoneInfo(tz)).replace(tzinfo=None) if d.tzinfo else d
 
 
@@ -344,7 +348,7 @@ def find_twin(conn, start_local: datetime, duration_s: float, tz: str, source: s
     for r in conn.execute(f"SELECT id, start_time, duration_seconds FROM activities WHERE source=? "
                           f"AND date IN (?,?,?) AND lower(activity_type) IN ({q}) AND id IS NOT ?",
                           (source, *days, *TWIN_TYPES, exclude)):
-        s = _naive_local(r["start_time"], tz)
+        s = _naive_local(r["start_time"], tz, utc=source == "garmin")
         d = r["duration_seconds"] or 0
         if s is None or not d or abs((s - start_local).total_seconds()) > TWIN_START_S:
             continue

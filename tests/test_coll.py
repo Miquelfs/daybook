@@ -7,7 +7,7 @@ import shutil
 import sqlite3
 import struct
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from domains.coll import courses as C
 from domains.coll import settings as S
@@ -467,10 +467,12 @@ class Rides(unittest.TestCase):
         self.gpx = coll_ride(pause_at=900)
 
     def watch(self, start_local: str, seconds: int, aid: str = "garmin_1") -> None:
+        # Garmin stores startTimeGMT (no zone): Madrid is UTC+1 in December
+        start_utc = (datetime.fromisoformat(start_local) - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
         self.c.execute("INSERT OR IGNORE INTO days VALUES (?)", (start_local[:10],))
         self.c.execute("INSERT INTO activities (id, date, source, activity_type, name, start_time, duration_seconds) "
                        "VALUES (?,?,?,?,?,?,?)", (aid, start_local[:10], "garmin", "cycling", "Morning ride",
-                                                  start_local, seconds))
+                                                  start_utc, seconds))
 
     def test_a_ride_becomes_an_activity(self):
         r, created = R.ingest(self.c, self.gpx, "2026-12-05T09:00:00Z", self.TZ)
@@ -595,7 +597,7 @@ class Rides(unittest.TestCase):
     def test_the_watch_indoor_copy_wins(self):
         self.c.execute("INSERT INTO days VALUES ('2026-12-05')")
         self.c.execute("INSERT INTO activities (id, date, source, activity_type, name, start_time, duration_seconds) "
-                       "VALUES ('garmin_9','2026-12-05','garmin','indoor_cycling','Trainer','2026-12-05 10:00:20',2090)")
+                       "VALUES ('garmin_9','2026-12-05','garmin','indoor_cycling','Trainer','2026-12-05 09:00:20',2090)")
         r, _ = R.ingest(self.c, indoor_clg(START, 1800, pause_at=900), "indoor", self.TZ)
         self.assertEqual((r["status"], r["activity_id"]), ("merged", "garmin_9"))
 

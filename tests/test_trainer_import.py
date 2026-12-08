@@ -4,7 +4,7 @@ import gzip
 import json
 import sqlite3
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from domains.health import trainer_import as ti
@@ -60,7 +60,7 @@ class ImportTest(unittest.TestCase):
     def _watch(self, start=TS0, secs=1800):
         self.c.execute("""INSERT INTO activities (id, date, source, activity_type, name, start_time, duration_seconds,
                           raw_payload) VALUES ('garmin_9','2026-10-23','garmin','indoor_cycling','Indoor',?,?,'{}')""",
-                       (datetime.fromtimestamp(start, ZoneInfo(TZ)).strftime("%Y-%m-%d %H:%M:%S"), secs))
+                       (datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), secs))   # startTimeGMT
         secs_l = list(range(0, secs, 3))
         for k, v in {"sumduration": [float(s) for s in secs_l],
                      "directtimestamp": [(start + s) * 1000.0 for s in secs_l],

@@ -612,6 +612,7 @@ def import_from_intervals(conn: Annotated[sqlite3.Connection, Depends(get_db)], 
     if not key:
         raise HTTPException(status_code=400, detail="INTERVALS_API_KEY isn't set on the Pi")
     log: list[str] = []
+    trainer_import.merge_duplicates(conn, current_tz(), log=log.append)
     try:
         out = trainer_import.pull(conn, trainer_import.Client(key), current_tz(), days, log=log.append)
     except Exception as e:                                   # noqa: BLE001

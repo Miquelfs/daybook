@@ -156,7 +156,7 @@ def reconcile(conn: sqlite3.Connection, tz: str, days: int = 21) -> list[tuple[s
         return []
     done = []
     for r in rows:
-        s = _naive_local(r["start_time"], tz)
+        s = _naive_local(r["start_time"], tz)          # ours: local time
         twin = find_twin(conn, s, r["duration_seconds"] or 0, tz) if s else None
         if not twin:
             continue
@@ -174,6 +174,18 @@ def reconcile(conn: sqlite3.Connection, tz: str, days: int = 21) -> list[tuple[s
     if done:
         conn.commit()
     return done
+
+
+def merge_duplicates(conn, tz: str, log=print) -> list[tuple[str, str]]:
+    """reconcile + finish the watch's activity (load, plan link) — the hourly pull runs it, so a ride the
+    watch synced after the import never stays twice."""
+    out = reconcile(conn, tz)
+    for tid, garmin_id in out:
+        log(f"trainer ride {tid} → merged into {garmin_id}")
+        row = conn.execute("SELECT date FROM activities WHERE id=?", (garmin_id,)).fetchone()
+        if row:
+            finish(conn, {"activity_id": garmin_id, "date": row["date"]}, log=log)
+    return out
 
 
 # ── Intervals.icu ───────────────────────────────────────────────────────────
@@ -252,6 +264,7 @@ def main() -> None:
         finish(conn, res)
         print(res)
     elif args.pull:
+        merge_duplicates(conn, tz)
         key = os.getenv("INTERVALS_API_KEY", "").strip()
         if not key:
             print("INTERVALS_API_KEY not set — nothing to pull", file=sys.stderr)
