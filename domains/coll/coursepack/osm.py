@@ -48,34 +48,67 @@ def _query(coords, margin_m):
     return f'[out:json][timeout:180];way[highway~"^({HIGHWAYS})$"]({box});(._;>;);out body qt;'
 
 
-def _fetch(query, cache_dir, log):
+class Busy(RuntimeError):
+    """No server answered this query in time."""
+
+
+def _answer(r):
+    """The JSON of a reply, or raise ValueError for an answer that is really an error: an HTML
+    error page sent with 200, or JSON whose 'remark' says the query ran out of time / memory
+    (Overpass then returns what it had so far — a box with holes in its roads)."""
+    data = json.load(r)
+    remark = str(data.get('remark') or '')
+    if 'error' in remark.lower() or 'timed out' in remark.lower():
+        raise ValueError(remark[:160])
+    return data
+
+
+def _fetch(query, cache_dir, log, attempts=12):
     key = hashlib.sha1(query.encode()).hexdigest()[:20]
     path = os.path.join(cache_dir, key + '.json') if cache_dir else None
     if path and os.path.exists(path):
         with open(path) as f:
             return json.load(f)
     body = urllib.parse.urlencode({'data': query}).encode()
-    for attempt in range(12):                      # public servers are often busy: be patient
+    for attempt in range(attempts):                # public servers are often busy: be patient
         url = ENDPOINTS[attempt % len(ENDPOINTS)]
         req = urllib.request.Request(url, data=body, headers={'User-Agent': 'coll-coursepack/0.1'})
         try:
             with urllib.request.urlopen(req, timeout=120, context=_SSL) as r:
-                data = json.load(r)
+                data = _answer(r)
             break
-        except (urllib.error.URLError, TimeoutError) as e:    # busy (429/5xx) or unreachable
+        except (urllib.error.URLError, TimeoutError, ValueError) as e:   # busy (429/5xx), unreachable, bad answer
             if isinstance(e, urllib.error.HTTPError) and e.code not in (429, 502, 503, 504):
                 raise
             wait = min(60, 5 * (attempt + 1))
-            log(f'  overpass {url.split("/")[2]}: {e}; trying again in {wait} s')
+            log(f'  map server {url.split("/")[2]} busy ({e}); trying again in {wait} s')
             time.sleep(wait)
     else:
-        raise RuntimeError('Overpass API unavailable')
+        raise Busy('Overpass API unavailable')
     time.sleep(1)                                       # be polite to the public server
     if path:
         os.makedirs(cache_dir, exist_ok=True)
         with open(path, 'w') as f:
             json.dump(data, f)
     return data
+
+
+SPLIT_AFTER = 4             # attempts on a box before it is fetched as two halves
+MIN_SPLIT = 8               # points: a box this small is only retried, never split again
+
+
+def _box(part, radius_m, cache_dir, log, label):
+    """One box of roads. A box the servers keep timing out on (a dense town, a busy server) is
+    split in two and each half fetched on its own — smaller queries get through."""
+    if len(part) <= MIN_SPLIT:
+        return [_fetch(_query(part, radius_m), cache_dir, log)]
+    try:
+        return [_fetch(_query(part, radius_m), cache_dir, log, attempts=SPLIT_AFTER)]
+    except Busy:
+        mid = len(part) // 2
+        log(f'  roads {label}: still busy — fetching it in two halves')
+        return (_box(part[:mid + 1], radius_m, cache_dir, log, label + 'a')
+                + _box(part[mid:], radius_m, cache_dir, log, label + 'b'))
 
 
 def corridor(points, radius_m=300, cache_dir=None, log=print):
@@ -87,10 +120,10 @@ def corridor(points, radius_m=300, cache_dir=None, log=print):
     for n, i in enumerate(chunks, 1):
         part = coords[i:i + CHUNK_POINTS + 1]          # overlap one point
         log(f'  roads {n}/{len(chunks)}')
-        data = _fetch(_query(part, radius_m), cache_dir, log)
-        for el in data['elements']:
-            if el['type'] == 'node':
-                nodes[el['id']] = (el['lat'], el['lon'])
-            elif el['type'] == 'way':
-                ways[el['id']] = (el['nodes'], el.get('tags', {}))
+        for data in _box(part, radius_m, cache_dir, log, str(n)):
+            for el in data['elements']:
+                if el['type'] == 'node':
+                    nodes[el['id']] = (el['lat'], el['lon'])
+                elif el['type'] == 'way':
+                    ways[el['id']] = (el['nodes'], el.get('tags', {}))
     return nodes, ways

@@ -28,7 +28,7 @@ FORMAT = 1
 FUEL_KEY = "coll_fuel_plan"
 SCREENS_KEY = "coll_screens"
 
-# The same names and limits as firmware/lib/core/screens.cpp
+# The same names, limits and default pages as firmware/lib/core/screens.cpp (kFields, kDefaultScreens)
 FIELDS = [
     ("speed", "Speed", "km/h"), ("distance", "Distance", "km"), ("ride_time", "Ride time", None),
     ("elapsed", "Elapsed", "with stops"), ("clock", "Time of day", None), ("hr", "Heart rate", "bpm"),
@@ -37,13 +37,16 @@ FIELDS = [
     ("ascent", "Ascent", "m"), ("ascent_to_go", "Ascent to go", "m, with a route"), ("power", "Power", "W"),
     ("calories", "Calories", "kcal"), ("cutoff", "Cut-off margin", "with cut-offs"), ("lap", "Lap", None),
     ("lap_time", "Lap time", None), ("lap_distance", "Lap distance", "km"), ("lap_speed", "Lap avg speed", "km/h"),
-    ("lap_hr", "Lap avg heart rate", "bpm"),
+    ("lap_hr", "Lap avg heart rate", "bpm"), ("cadence", "Cadence", "rpm"), ("avg_power", "Avg power", "W"),
+    ("max_power", "Max power", "W"), ("avg_cadence", "Avg cadence", "rpm"), ("lap_power", "Lap avg power", "W"),
+    ("grade", "Gradient", "%, barometer or the course"),
 ]
 FIELD_IDS = {f[0] for f in FIELDS}
 SCREEN_KINDS = {"list": 5, "grid": 10, "map": 0, "climb": 0, "fuel": 0}
 MAX_SCREENS = 8
 DEFAULT_SCREENS = ("list:speed,distance,ride_time,hr,to_go;"
-                   "grid:distance,to_go,altitude,ascent,ascent_to_go,power,calories,ride_time,elapsed,cutoff;"
+                   "list:power,cadence,avg_power,lap_power,hr;"
+                   "grid:distance,to_go,altitude,ascent,ascent_to_go,grade,power,ride_time,elapsed,cutoff;"
                    "map;climb;fuel;list:hr,avg_hr,max_hr,ascent,ride_time;"
                    "list:lap,lap_time,lap_distance,lap_speed,lap_hr")
 _FUEL_ITEM = re.compile(r"^[^:,]{1,16}:\d{1,3}(:\d{1,3})?$")

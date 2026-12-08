@@ -935,7 +935,7 @@ class DeviceDebug(unittest.TestCase):
 
     def test_screens(self):
         c = db()
-        self.assertEqual(len(S.parse_screens(S.DEFAULT_SCREENS)), 7)
+        self.assertEqual(len(S.parse_screens(S.DEFAULT_SCREENS)), 8)
         for bad in ("list:speed,watts", "map:speed", "list", "list:" + ",".join(["speed"] * 6), "nope", "",
                     ";".join(["map"] * 9)):
             with self.assertRaises(ValueError, msg=bad):
@@ -952,9 +952,12 @@ class DeviceDebug(unittest.TestCase):
         src = Path.home() / "Desktop/ciclocomputer/firmware/lib/core/screens.cpp"
         fw = src.read_text() if src.exists() else None
         if fw:                                                         # the same names as the firmware
+            import re
             for i in ids:
                 self.assertIn(f'{{"{i}", ', fw)
-            self.assertIn(S.DEFAULT_SCREENS.split(";")[0], fw)
+            self.assertEqual(sorted(ids), sorted(re.findall(r'\{"(\w+)", "[A-Z]', fw)))   # and no more
+            default = "".join(re.findall(r'"([^"]*)"', fw.split("kDefaultScreens =")[1].split(";\n")[0]))
+            self.assertEqual(S.DEFAULT_SCREENS, default)                # the whole default, page for page
 
 
 class Token(unittest.TestCase):
@@ -978,3 +981,53 @@ class Token(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverpassBusy(unittest.TestCase):
+    """coursepack.osm: a box the servers keep timing out on is fetched in halves; an 'answer' that is
+    really an error (HTML page, timed-out remark) is retried, never taken as a box with no roads."""
+
+    def setUp(self):
+        from domains.coll.coursepack import osm
+        self.osm = osm
+        self._sleep, self._fetch = osm.time.sleep, osm._fetch
+        osm.time.sleep = lambda s: None
+
+    def tearDown(self):
+        self.osm.time.sleep, self.osm._fetch = self._sleep, self._fetch
+
+    def test_busy_box_is_split(self):
+        osm, calls = self.osm, []
+
+        def fetch(query, cache_dir, log, attempts=12):
+            calls.append(query)
+            import re
+            south, west, north, east = map(float, re.search(r"\(([-\d.]+,[-\d.]+,[-\d.]+,[-\d.]+)\)", query)[1].split(","))
+            if north - south > 0.03:                   # the big box always times out
+                raise osm.Busy("busy")
+            return {"elements": [{"type": "way", "id": len(calls), "nodes": [1], "tags": {}},
+                                 {"type": "node", "id": 1, "lat": south, "lon": west}]}
+        osm._fetch = fetch
+        pts = [(39.6 + i * 0.001, 2.6, 0) for i in range(61)]     # ~6 km north–south, one chunk
+        nodes, ways = osm.corridor(pts, cache_dir=None, log=lambda m: None)
+        self.assertGreater(len(calls), 2)
+        self.assertGreaterEqual(len(ways), 2)                      # both halves' roads came back
+
+    def test_error_answers_are_retried(self):
+        import io, json as J
+        osm = self.osm
+        answers = [b"<html>runtime error</html>",
+                   J.dumps({"remark": "runtime error: Query timed out in query", "elements": []}).encode(),
+                   J.dumps({"elements": [{"type": "node", "id": 7, "lat": 1.0, "lon": 2.0}]}).encode()]
+
+        class R(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        real = osm.urllib.request.urlopen
+        osm.urllib.request.urlopen = lambda req, timeout=None, context=None: R(answers.pop(0))
+        try:
+            data = osm._fetch("q-unique-test", None, lambda m: None)
+        finally:
+            osm.urllib.request.urlopen = real
+        self.assertEqual(data["elements"][0]["id"], 7)
+        self.assertEqual(answers, [])                              # took three tries, not the first "empty" one
