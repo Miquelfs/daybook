@@ -1,5 +1,6 @@
 "use client";
 
+import { BOOST_TYPE, SessionWarnings, Vo2Choice, type SessionWarning } from "@/components/training/SessionChoices";
 import { useState, useEffect } from "react";
 import { CourseCard } from "@/components/training/CourseCard";
 import { StageStrip } from "@/components/training/StageProfile";
@@ -82,6 +83,9 @@ interface PlanSession {
   auto_matched: boolean;
   actual: SessionActual | null;
   schedule_note?: string | null;
+  vo2_choice?: string | null;
+  is_displaced?: boolean;
+  warnings?: SessionWarning[];
 }
 
 interface GoalCreate {
@@ -219,7 +223,8 @@ function SessionDetailSheet({ session, onClose, onUpdate, disciplineZones }: {
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-[#FAFAFA]">{session.session_type}</p>
             <p className="text-xs text-[#52525B]">{session.session_date} · Week {session.week_number}</p>
-            {session.schedule_note && <p className="text-[11px] text-[#71717A] mt-0.5">{session.schedule_note}</p>}
+            {session.schedule_note && !session.warnings?.some((w) => w.text === session.schedule_note) &&
+              <p className="text-[11px] text-[#71717A] mt-0.5">{session.schedule_note}</p>}
           </div>
           <button onClick={onClose} className="text-[#52525B] hover:text-[#A1A1AA] p-1"><X size={16} /></button>
         </div>
@@ -239,7 +244,7 @@ function SessionDetailSheet({ session, onClose, onUpdate, disciplineZones }: {
                 </p>
                 <p className="text-[10px] mt-0.5" style={{ color: `${ZONE_COLOUR[zone]}99` }}>
                   {sessionZone.label} · RPE {sessionZone.rpe}
-                  {discKey === "ride" ? " · pace by HR/feel (no power)" : ""}
+                  {discKey === "ride" ? (/\(trainer\)/.test(session.session_type) ? " · ERG on the trainer" : " · pace by HR/feel (no power)") : ""}
                 </p>
               </>
             ) : (
@@ -247,6 +252,13 @@ function SessionDetailSheet({ session, onClose, onUpdate, disciplineZones }: {
             )}
           </div>
         </div>
+
+        <SessionWarnings warnings={session.warnings} />
+
+        {session.session_type === BOOST_TYPE && session.status === "pending" && (
+          <Vo2Choice sessionId={session.id} choice={session.vo2_choice} on={session.intensity_zone === "Z5"}
+                     onChange={() => { onUpdate(); onClose(); }} />
+        )}
 
         {/* Actual — the real activity that fulfilled this session */}
         {session.actual && (
@@ -922,6 +934,7 @@ function GoalCard({ goal, onRefresh }: { goal: RaceGoal; onRefresh: () => void }
                           <span className="text-[#3F3F46] text-xs">›</span>
                           </div>
                           {s.course && <div className="mt-1.5"><StageStrip course={s.course} /></div>}
+                          <SessionWarnings warnings={s.warnings} compact />
                         </button>
                       ))}
                     </div>

@@ -197,6 +197,11 @@ old fill (`session_fit.legacy`, what the trainer was sent then). A template sess
 (mallorca_312 `_sess`); `session_fit.repair` (API startup) lengthens pending rows that are. `domains/health/workout_blocks.py` reads a trainer ride as steady blocks and lays those
 steps on the recording (done / partial / skipped, power per step); Planned vs actual judges a structured session on its work steps.
 
+Hand-placed sessions (`is_displaced`) stay put; the hourly reflow arranges the rest around them. Warnings (`_session_warnings`,
+on `/goals/{id}/week` and the next 3 weeks of `/goals/{id}/sessions`): a pinned session longer than its day's window / on a
+no-ride day / hard on an easy-only day, and a Z2 + VO2 ride whose set is off (its note names a well-spaced day held by a pinned
+session). `plan_sessions.vo2_choice` (NULL = the plan decides, 'on' / 'off' = yours; PATCH re-plans at once) — also for a pinned boost.
+
 Course rehearsals: a template session can name a route (`"route": stem` → `domains/training/plan_templates/routes/<stem>.gpx`).
 `domains/training/plan_routes.sync()` (after every materialise + API startup, idempotent) gives the matching pending session
 (week + type + role `long`) that GPX as its course — day-view map/climbs and a Coll course — keeping the plan's duration; after a

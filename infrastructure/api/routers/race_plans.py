@@ -452,6 +452,7 @@ def _session_out(row: sqlite3.Row, conn: Optional[sqlite3.Connection] = None) ->
         "notes": row["notes"],
         "schedule_note": row["schedule_note"] if "schedule_note" in keys else None,
         "role": row["role"] if "role" in keys else None,
+        "vo2_choice": row["vo2_choice"] if "vo2_choice" in keys else None,
         "structure": structure,
         "actual": _session_actual(conn, completed_activity_id) if conn is not None else None,
         "course": _course_summary(conn, row["id"]) if conn is not None else None,
@@ -518,6 +519,7 @@ class SessionPatch(BaseModel):
     completed_activity_id: Optional[str] = None
     notes: Optional[str] = None
     injury_override: Optional[dict] = None  # {zone, duration_factor, days}
+    vo2_choice: Optional[str] = None        # Z2 + VO2 ride: 'auto' (the plan decides) · 'on' · 'off'
 
 
 # ── Goal endpoints ───────────────────────────────────────────────────────────
@@ -2065,11 +2067,21 @@ def patch_session(session_id: int, body: SessionPatch, conn: DB):
         updates.append("notes=?")
         params.append(body.notes)
 
+    if body.vo2_choice is not None:
+        if body.vo2_choice not in ("auto", "on", "off"):
+            raise HTTPException(status_code=422, detail="vo2_choice is auto, on or off")
+        _ensure_reflow_columns(conn)
+        updates.append("vo2_choice=?")
+        params.append(None if body.vo2_choice == "auto" else body.vo2_choice)
+
     params.append(session_id)
     conn.execute(
         f"UPDATE plan_sessions SET {', '.join(updates)} WHERE id=?", params
     )
     conn.commit()
+
+    if body.vo2_choice is not None:              # the set goes on / off now, not at the next hourly re-plan
+        reflow_goal(conn, row["goal_id"])
 
     # Injury override: update affected future sessions
     if body.injury_override:
@@ -2123,6 +2135,34 @@ def unlink_session(session_id: int, conn: DB):
 
 # ── Week view ────────────────────────────────────────────────────────────────
 
+def _fmt_h(m: int) -> str:
+    return f"{m // 60}h{m % 60:02d}" if m >= 60 else f"{m}′"
+
+
+def _session_warnings(s: dict, cx: dict, day: str, boost_type: str) -> list[dict]:
+    """Things to check before riding a session where it sits: a session you pinned to a day that
+    can't hold it, and a Z2 + VO2 ride whose set is off because of where things are."""
+    out: list[dict] = []
+    if s["status"] != "pending" or day < _today():
+        return out
+    eff = s["effective_duration_min"] or s["duration_min"] or 0
+    win = cx.get("window_min") or 0
+    hard = s["intensity_zone"] in ("Z4", "Z5") or (s.get("role") == "key" and s["intensity_zone"] != "Z2")
+    if s.get("is_displaced"):
+        if cx.get("blocked") or cx.get("woke_away") or win <= 0:
+            out.append({"kind": "window", "text": f"Placed by you on a day with no ride window ({cx.get('label') or 'no time'})"})
+        elif eff > win + 10:
+            out.append({"kind": "window", "text": f"{_fmt_h(eff)} planned, ~{_fmt_h(win)} free that day ({cx.get('label')}) "
+                                                  f"— it'll be cut short unless you move it"})
+        elif hard and not cx.get("intense_ok"):
+            out.append({"kind": "intensity", "text": f"Hard session on an easy-only day ({cx.get('label')})"})
+    if s["session_type"] == boost_type and not s.get("vo2_choice") and s["intensity_zone"] != "Z5":
+        note = s.get("schedule_note") or ""
+        if note.startswith("VO2 set off"):
+            out.append({"kind": "vo2", "text": note})
+    return out
+
+
 @router.get("/goals/{goal_id}/week")
 def goal_week(goal_id: int, conn: DB, date: Optional[str] = Query(None)):
     _row(conn, "race_goals", goal_id)
@@ -2168,6 +2208,13 @@ def goal_week(goal_id: int, conn: DB, date: Optional[str] = Query(None)):
         })
         d += timedelta(days=1)
 
+    # what to look at before riding the week as you laid it out
+    from domains.training.plan_templates.mallorca_312 import BOOST_TYPE as _BOOST
+    for day in days_out:
+        cx = day["context"]
+        for s_ in day["sessions"]:
+            s_["warnings"] = _session_warnings(s_, cx, day["date"], _BOOST)
+
     from domains.health.garmin import workout_push as wp
     from domains.health import intervals_push as ip
     pushed = wp.push_status(conn)
@@ -2210,7 +2257,23 @@ def goal_sessions(
         f"SELECT * FROM plan_sessions WHERE {' AND '.join(clauses)} ORDER BY session_date, discipline",
         params,
     ).fetchall()
-    return [_session_out(r, conn) for r in rows]
+    out = [_session_out(r, conn) for r in rows]
+    # the next three weeks carry the same warnings as the week view
+    from datetime import date as _d
+    horizon = (_d.today() + timedelta(days=21)).isoformat()
+    soon = [x for x in out if x["status"] == "pending" and _today() <= x["session_date"] <= horizon]
+    if soon:
+        from domains.training.plan_templates.mallorca_312 import BOOST_TYPE as _BOOST
+        _ensure_reflow_columns(conn)
+        goal = _row(conn, "race_goals", goal_id)
+        reader = DayContextReader(conn, (goal["available_days"] or "").split(","))
+        cache: dict = {}
+        for x in soon:
+            d_ = x["session_date"]
+            if d_ not in cache:
+                cache[d_] = reader.context(d_)
+            x["warnings"] = _session_warnings(x, cache[d_], d_, _BOOST)
+    return out
 
 
 # ── Race-day nutrition plan ──────────────────────────────────────────────────

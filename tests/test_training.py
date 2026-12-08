@@ -303,3 +303,47 @@ class TemplateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Vo2ChoiceTest(HardSportTest):
+    """Your pick on the Z2 + VO2 ride wins; the plan says why it would differ and what a swap would do."""
+
+    def choose(self, choice):
+        self.c.execute("UPDATE plan_sessions SET vo2_choice=? WHERE session_type=? AND week_number=1",
+                       (choice, self.BOOST))
+        rf.reflow_goal(self.c, 1)
+
+    def test_on_beats_the_match(self):
+        self.mark()
+        self.choose("on")
+        b = self.boost()
+        self.assertEqual(b["intensity_zone"], "Z5")
+        self.assertIn("your pick", b["schedule_note"])
+        self.assertIn("the plan would skip it: Tennis match", b["schedule_note"])
+
+    def test_off_and_back_to_auto(self):
+        before = self.boost()
+        self.choose("off")
+        self.assertEqual(self.boost()["intensity_zone"], "Z2")
+        self.choose(None)
+        self.assertEqual(tuple(self.boost()), tuple(before))
+
+    def test_pinned_good_day_is_named(self):
+        b = self.boost()
+        self.assertEqual(b["intensity_zone"], "Z5")
+        good = b["session_date"]
+        spin = self.c.execute("SELECT id, session_date FROM plan_sessions WHERE week_number=1 AND role='easy' "
+                              "AND session_type!=? AND status='pending' LIMIT 1", (self.BOOST,)).fetchone()
+        self.c.execute("UPDATE plan_sessions SET session_date=?, is_displaced=1 WHERE id=?", (good, spin["id"]))
+        self.c.execute("INSERT INTO training_day_blocks(date, note) VALUES('2026-12-09', 'dentist')")  # the other good day
+        rf.reflow_goal(self.c, 1)
+        b = self.boost()
+        self.assertEqual(b["intensity_zone"], "Z2")
+        self.assertIn("Thu would carry the set but holds the Recovery Spin you placed there", b["schedule_note"])
+
+    def test_a_pinned_boost_still_gets_its_set_decided(self):
+        b = self.c.execute("SELECT id FROM plan_sessions WHERE session_type=? AND week_number=1", (self.BOOST,)).fetchone()
+        self.c.execute("UPDATE plan_sessions SET is_displaced=1, vo2_choice='off' WHERE id=?", (b["id"],))
+        rf.reflow_goal(self.c, 1)
+        self.assertEqual(self.boost()["intensity_zone"], "Z2")
+        self.assertIn("your pick", self.boost()["schedule_note"])

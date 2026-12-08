@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X, ChevronLeft, ChevronRight, Wand2, Check, Ban, Flame } from "lucide-react";
 import { localISODate } from "@/lib/dates";
+import { BOOST_TYPE, SessionWarnings, Vo2Choice, type SessionWarning } from "@/components/training/SessionChoices";
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -22,6 +23,8 @@ interface PlannerSession {
   status: string;
   schedule_note?: string | null;
   on_garmin?: boolean;
+  vo2_choice?: string | null;
+  warnings?: SessionWarning[];
 }
 
 interface PlannerDay {
@@ -228,6 +231,11 @@ export function WeekPlanner({ goalId, initialDate, onClose }: {
                           {s.status === "displaced" && s.schedule_note ? s.schedule_note
                             : <>{s.effective_duration_min} min · {s.intensity_zone}{s.is_displaced ? " · moved by you" : ""}{s.on_garmin ? " · ⌚ on Garmin" : ""}</>}
                         </p>
+                        <SessionWarnings warnings={s.warnings} compact />
+                        {s.session_type === BOOST_TYPE && s.status === "pending" && !past && (
+                          <Vo2Choice sessionId={s.id} choice={s.vo2_choice} on={s.intensity_zone === "Z5"} compact
+                                     onChange={() => act(async () => {})} />
+                        )}
                       </div>
                       {s.status === "pending" && !past && (
                         <select

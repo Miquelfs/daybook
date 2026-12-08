@@ -58,6 +58,8 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE plan_sessions ADD COLUMN role TEXT")
     if "eff_override" not in cols:          # a deliberate length (recovery week, taper) reflow must keep
         conn.execute("ALTER TABLE plan_sessions ADD COLUMN eff_override INTEGER")
+    if "vo2_choice" not in cols:            # the Z2 + VO2 ride: NULL = the plan decides, 'on' / 'off' = yours
+        conn.execute("ALTER TABLE plan_sessions ADD COLUMN vo2_choice TEXT")
     conn.execute("""CREATE TABLE IF NOT EXISTS training_day_blocks (
                         date TEXT PRIMARY KEY, note TEXT,
                         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')))""")
@@ -308,7 +310,8 @@ def _reflow_week(conn, monday, sessions, reader, today, race, vf) -> list[dict]:
         bike_keys = [x for x in on_day_sessions.get(d - timedelta(days=1), []) + on_day_sessions.get(d + timedelta(days=1), [])
                      if role(x) == "key" and (x["discipline"] or "") != "running"]
         if bike_keys:
-            return f"next to {bike_keys[0]['session_type'].split(' - ')[-1]}"
+            mine = "is_displaced" in bike_keys[0].keys() and bike_keys[0]["is_displaced"]
+            return f"next to {bike_keys[0]['session_type'].split(' - ')[-1]}" + (" (placed there by you)" if mine else "")
         near = next((h for h in (d - timedelta(days=1), d + timedelta(days=1)) if h in hard), None)
         if near:
             return f"next to {hard[near]} ({near:%a})"
@@ -381,12 +384,20 @@ def _reflow_week(conn, monday, sessions, reader, today, race, vf) -> list[dict]:
         put(rn, d, need, "Run off the bike — same day as the easy ride" if "easy" in on_day[d]
             else "Run — after the gym" if on_day[d] else ctx[d]["label"])
 
-    # ── the VO2 boost: carries its set only where it's well spaced, else plain Z2 ──
-    zones: dict[int, str] = {}
-    for s in to_place:
-        if s["session_type"] != BOOST_TYPE or s["id"] not in placed:
-            continue
-        d, eff, note = placed[s["id"]]
+    # ── the VO2 boost: carries its set only where it's well spaced, else plain Z2 — unless you chose ──
+    def swap_hint(d: date) -> str:
+        """A well-spaced day held by a session you placed by hand: swapping them would carry the set."""
+        for x in days:
+            if x == d or vo2_spacing(x) is not None:
+                continue
+            held = [f for f in on_day_sessions.get(x, []) if f["status"] == "pending" and "is_displaced" in f.keys()
+                    and f["is_displaced"] and role(f) in ("easy", "run", "gym")]
+            if held:
+                name = held[0]["session_type"].split(" - ")[-1]
+                return f" · {x:%a} would carry the set but holds the {name} you placed there — swap them, or pick VO2 on"
+        return ""
+
+    def boost_call(s, d: date, note: str) -> tuple[str, str]:
         if hard:
             hd = min(hard)
             why = f"{hard[hd]} ({hd:%a}) is this week's hard work"
@@ -395,8 +406,32 @@ def _reflow_week(conn, monday, sessions, reader, today, race, vf) -> list[dict]:
                    f"({date.fromisoformat(week_vo2['session_date']):%a}) already does VO2 this week")
         else:
             why = vo2_spacing(d)
-        zones[s["id"]] = "Z2" if why else "Z5"
-        placed[s["id"]] = (d, eff, f"VO2 set off — {why}: ride it all Z2" if why else f"{note} · VO2 set on")
+        choice = s["vo2_choice"] if "vo2_choice" in s.keys() else None
+        if choice == "on":
+            return "Z5", f"VO2 set on — your pick" + (f" (the plan would skip it: {why})" if why else "")
+        if choice == "off":
+            return "Z2", "All Z2 — your pick" + ("" if why else " (the plan would ride the set here)")
+        if not why:
+            return "Z5", f"{note} · VO2 set on"
+        return "Z2", f"VO2 set off — {why}: ride it all Z2" + ("" if hard or week_vo2 else swap_hint(d))
+
+    zones: dict[int, str] = {}
+    for s in to_place:
+        if s["session_type"] != BOOST_TYPE or s["id"] not in placed:
+            continue
+        d, eff, note = placed[s["id"]]
+        zones[s["id"]], why_note = boost_call(s, d, note)
+        placed[s["id"]] = (d, eff, why_note)
+    # a Z2 + VO2 ride you placed yourself stays put, but its set is still decided (or yours to pick)
+    for f in fixed:
+        if f["session_type"] != BOOST_TYPE or f["status"] != "pending" or not f["is_displaced"]:
+            continue
+        fd = date.fromisoformat(f["session_date"])
+        if fd < today:
+            continue
+        zone, note = boost_call(f, fd, ctx[fd]["label"] if fd in ctx else "")
+        if zone != f["intensity_zone"] or note != f["schedule_note"]:
+            conn.execute("UPDATE plan_sessions SET intensity_zone=?, schedule_note=? WHERE id=?", (zone, note, f["id"]))
 
     return _write(conn, movable, placed, unplaced, ctx, covered, zones)
 
