@@ -189,6 +189,10 @@ sport (`activity_duplicates` keeps the dropped copy so a resync skips it), re-ma
 days (`domains/training/autolink.py`) and recomputes training load from there. Estimated ride power uses a per-ride
 bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip from the power card).
 
+Prescribed steps everywhere (plan, day, activity) are `workout_push.prescribed()` — what MyWhoosh / the watch got, filled
+or trimmed to the session's length. `domains/health/workout_blocks.py` reads a trainer ride as steady blocks and lays those
+steps on the recording (done / partial / skipped, power per step); Planned vs actual judges a structured session on its work steps.
+
 Course rehearsals: a template session can name a route (`"route": stem` → `domains/training/plan_templates/routes/<stem>.gpx`).
 `domains/training/plan_routes.sync()` (after every materialise + API startup, idempotent) gives the matching pending session
 (week + type + role `long`) that GPX as its course — day-view map/climbs and a Coll course — keeping the plan's duration; after a
