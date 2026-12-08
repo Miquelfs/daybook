@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { resolveStructure, DisciplineZones } from "@/lib/workout-description";
-import type { LinkedPlanSession, ActivitySplit, AnalysisIntervals, ActivityAnalysis } from "@/lib/api";
+import type { LinkedPlanSession, ActivitySplit, AnalysisIntervals, ActivityAnalysis, WorkoutSteps, WorkoutStep } from "@/lib/api";
+import { mmss } from "@/components/activity/PowerBlocks";
 
 // Zone dots on the same intensity ramp as the heart-rate card
 const ZONE_DOT: Record<string, string> = {
@@ -80,12 +81,21 @@ function sessionScore(o: {
   durPct: number; zone: string; rpe: number | null; zoneRpe?: [number, number];
   reps: ReturnType<typeof repsVerdict> | null; intervals?: AnalysisIntervals | null;
   power: ReturnType<typeof powerVerdict>; hrPlan?: HrPlan | null; hrLabel?: string;
+  steps?: WorkoutSteps | null;
 }) {
   const parts: { key: string; label: string; w: number; v: number }[] = [];
   parts.push({ key: "dur", label: "Duration", w: 35, v: Math.max(0, 1 - Math.max(0, Math.abs(o.durPct) - 5) / 40) });
   const easy = o.zone === "Z1" || o.zone === "Z2";
   let inten: number | null = null;
-  if (o.reps && o.intervals) {
+  const sw = o.steps?.work;
+  if (sw && sw.target_lo && sw.target_hi && o.steps!.work_planned) {
+    // the work steps, timed as the trainer ran them: reps done × how close their power was to the band
+    const done = Math.min(1, o.steps!.rows.filter((r) => r.work).reduce((s, r) => s + r.done_s, 0)
+      / Math.max(1, o.steps!.rows.filter((r) => r.work).reduce((s, r) => s + r.secs, 0)));
+    const off = sw.avg_w < sw.target_lo * 0.98 ? (sw.target_lo - sw.avg_w) / sw.target_lo
+      : sw.avg_w > sw.target_hi * 1.02 ? (sw.avg_w - sw.target_hi) / sw.target_hi : 0;
+    inten = done * Math.max(0.4, 1 - off * 3);
+  } else if (o.reps && o.intervals) {
     const done = o.reps.setReps ? Math.min(1, o.intervals.count / o.reps.setReps) : 1;
     const pace = o.reps.target && o.intervals.avg_pace_s_km
       ? Math.max(0.4, 1 - Math.max(0, Math.abs(o.intervals.avg_pace_s_km - o.reps.target) / o.reps.target - 0.02) * 4)
@@ -118,8 +128,66 @@ function Tile({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-export function PlannedVsActual({ planSession, splits, activity, intervals, hrPlan, power }: {
+const VERDICT = {
+  on: { label: "on target", cls: "text-[#4ADE80]" },
+  below: { label: "below the band", cls: "text-[#60A5FA]" },
+  above: { label: "above the band", cls: "text-[#F87171]" },
+} as const;
+
+/** The prescribed steps, rep by rep, each with what was ridden in its window. */
+function StepsTable({ steps }: { steps: WorkoutSteps }) {
+  const label = (r: WorkoutStep) => (r.rep && r.reps && r.reps > 1 ? `${r.label} · ${r.rep}/${r.reps}` : r.label);
+  return (
+    <div className="border-t border-[#18181B] pt-3">
+      <div className="flex items-baseline justify-between mb-2">
+        <p className="text-[10px] text-[#52525B] uppercase tracking-widest">Prescribed · as sent to the trainer</p>
+        <p className="text-[10px] text-[#52525B] tabular-nums">{mmss(steps.planned_s)} planned</p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs tabular-nums">
+          <thead>
+            <tr className="text-[10px] text-[#52525B] uppercase tracking-widest text-right">
+              <th className="text-left font-normal py-1">Step</th><th className="font-normal">Plan</th>
+              <th className="font-normal">Target</th><th className="font-normal">Done</th>
+              <th className="font-normal">Power</th><th className="font-normal">HR</th><th className="font-normal">rpm</th>
+            </tr>
+          </thead>
+          <tbody>
+            {steps.rows.map((r, i) => {
+              const skipped = r.status === "skipped";
+              return (
+                <tr key={i} className={`text-right border-t border-[#18181B] ${skipped ? "text-[#52525B]" : "text-[#A1A1AA]"}`}>
+                  <td className="text-left py-1.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: skipped ? "var(--viz-ref)" : ZONE_DOT[r.zone] ?? "var(--viz-ref)" }} />
+                      <span className={skipped ? "" : r.work ? "text-[#FAFAFA]" : "text-[#D4D4D8]"}>{label(r)}</span>
+                      <span className="text-[10px] font-mono px-1 rounded bg-[#18181B] text-[#71717A]">{r.zone}</span>
+                    </span>
+                  </td>
+                  <td>{mmss(r.secs)}</td>
+                  <td>{r.target_lo ? `${r.target_lo}–${r.target_hi} W` : "—"}</td>
+                  <td>{skipped ? "skipped" : r.status === "partial" ? <span className="text-[#FB923C]">{mmss(r.done_s)}</span> : mmss(r.done_s)}</td>
+                  <td className={r.verdict ? VERDICT[r.verdict].cls : ""}>{r.avg_w ? `${r.avg_w} W` : r.pace_s_km ? `${mmss(r.pace_s_km)} /km` : "—"}</td>
+                  <td>{r.avg_hr ?? "—"}</td>
+                  <td>{r.avg_cad ?? "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {steps.offset_s !== 0 && (
+        <p className="text-[11px] text-[#52525B] mt-2">
+          The recording starts {mmss(Math.abs(steps.offset_s))} {steps.offset_s > 0 ? "before" : "after"} the workout — steps lined up on the power.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function PlannedVsActual({ planSession, splits, activity, intervals, hrPlan, power, steps }: {
   planSession: LinkedPlanSession;
+  steps?: WorkoutSteps | null;
   splits: ActivitySplit[];
   intervals?: AnalysisIntervals | null;
   hrPlan?: HrPlan | null;
@@ -163,7 +231,8 @@ export function PlannedVsActual({ planSession, splits, activity, intervals, hrPl
   const reps = intervals ? repsVerdict(intervals, planSession, dz) : null;
   const isRideSession = /cycl|ride/i.test(planSession.discipline);
   // only measured power is judged against the watt band — never estimated watts on an outdoor ride
-  const pw = isRideSession && !reps && !power?.estimated ? powerVerdict(power, planSession.intensity_zone, dz) : null;
+  const sw = steps?.work ?? null;
+  const pw = isRideSession && !reps && !sw && !power?.estimated ? powerVerdict(power, planSession.intensity_zone, dz) : null;
   const zoneRpe = ZONE_RPE[planSession.intensity_zone];
   const rpeNote = rpe && zoneRpe
     ? rpe > zoneRpe[1] ? `Felt harder than a ${planSession.intensity_zone} session should (RPE ${zoneRpe[0]}–${zoneRpe[1]}) — fatigue, heat or under-fuelling?`
@@ -173,7 +242,7 @@ export function PlannedVsActual({ planSession, splits, activity, intervals, hrPl
 
   const score = sessionScore({
     durPct, zone: planSession.intensity_zone, rpe, zoneRpe: zoneRpe as [number, number] | undefined,
-    reps, intervals, power: pw, hrPlan, hrLabel: verdict?.label,
+    reps, intervals, power: pw, hrPlan, hrLabel: verdict?.label, steps,
   });
   const scoreColor = score.score >= 85 ? "#4ADE80" : score.score >= 70 ? "#F59E0B" : "#FB923C";
 
@@ -229,7 +298,16 @@ export function PlannedVsActual({ planSession, splits, activity, intervals, hrPl
             {activity.avg_heart_rate ? <span className="text-xs font-normal text-[#71717A] ml-1">bpm</span> : null}
           </Tile>
         </div>
-        {reps ? (
+        {sw && sw.target_lo ? (
+          <p className="text-sm text-[#A1A1AA]">
+            Work: {steps!.work_done} of {steps!.work_planned} {steps!.work_planned === 1 ? "block" : "reps"} · {mmss(sw.secs)} at{" "}
+            <span className="text-[#FAFAFA] font-medium">{sw.avg_w} W</span>
+            {sw.pct_ftp ? <span className="text-[#71717A]"> ({sw.pct_ftp}% FTP)</span> : null}
+            {" "}— target {sw.target_lo}–{sw.target_hi} W, <b className={VERDICT[sw.verdict ?? "on"].cls}>{VERDICT[sw.verdict ?? "on"].label}</b>
+            {sw.avg_hr ? <span className="text-[#71717A]"> · HR {sw.avg_hr} on the work</span> : null}
+            {steps!.skipped.length ? <span className="text-[#71717A]"> · skipped: {steps!.skipped.join(", ").toLowerCase()}</span> : null}
+          </p>
+        ) : reps ? (
           <p className="text-sm text-[#A1A1AA]">
             {reps.planned ? <>Planned {reps.planned} at {reps.zone}</> : <>Target {reps.zone}</>}
             {reps.target ? <span className="text-[#71717A]"> (~{clock(reps.target)} /km)</span> : null}
@@ -287,8 +365,8 @@ export function PlannedVsActual({ planSession, splits, activity, intervals, hrPl
           {rpeNote && <p className="text-xs text-[#71717A] mt-2">{rpeNote}</p>}
         </div>
 
-        {/* Planned structure */}
-        {phases.length > 0 && (
+        {/* Planned structure — step by step against the ride when the stream allows */}
+        {steps && steps.rows.length > 0 ? <StepsTable steps={steps} /> : phases.length > 0 && (
           <div className="space-y-1.5 border-t border-[#18181B] pt-3">
             <p className="text-[10px] text-[#52525B] uppercase tracking-widest">Prescribed</p>
             {phases.map((p, i) => (

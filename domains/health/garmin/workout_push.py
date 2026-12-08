@@ -162,6 +162,26 @@ def trimmed_structure(session: dict) -> tuple[list[dict], int]:
     return structure, eff
 
 
+def prescribed(session) -> list | None:
+    """The steps to show for a session: for a ride / run the watch or trainer gets, exactly what it
+    gets (trimmed or filled to the session's length); anything else as planned."""
+    s = dict(session)
+    if not s.get("structure_json"):
+        return None
+    stype = (s.get("session_type") or "").lower()
+    if s.get("discipline") in ("cycling", "running") and not stype.startswith(("strength", "race")) \
+            and stype not in ("cycling - tour day", "cycling - camp day"):
+        try:
+            return trimmed_structure(s)[0]
+        except Exception:
+            pass
+    from domains.training.vo2_boost import as_ridden
+    try:
+        return as_ridden(json.loads(s["structure_json"]), s.get("session_type"), s.get("intensity_zone"))
+    except ValueError:
+        return None
+
+
 def build_workout(session: dict, tg: dict) -> dict | None:
     """Garmin workout JSON for one plan session, or None if it shouldn't be pushed."""
     stype = session["session_type"] or ""

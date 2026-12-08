@@ -25,7 +25,7 @@ import math
 import sqlite3
 from bisect import bisect_right
 
-VERSION = 8   # 4: HR zones from threshold HR (hr_zones) · 5: interval reps · 6: estimated ride power · 7: no est. TSS · 8: bike weight per ride
+VERSION = 9   # 9: trainer blocks + prescribed steps · 4: HR zones from threshold HR (hr_zones) · 5: interval reps · 6: estimated ride power · 7: no est. TSS · 8: bike weight per ride
 MAX_GAP_S = 30
 MAX_SERIES = 600
 
@@ -690,7 +690,9 @@ def _signature(conn, act, sport) -> str:
                 extra += f"|b{kg:g}"
         except sqlite3.OperationalError:
             pass
-    return f"v{VERSION}|{zsig}|{_plan_zone(conn, act['id'])}|{nstreams}{extra}"
+    from domains.health import workout_blocks
+    psig = workout_blocks.signature(workout_blocks.plan_session(conn, act["id"]))
+    return f"v{VERSION}|{zsig}|{_plan_zone(conn, act['id'])}|{psig}|{nstreams}{extra}"
 
 
 def ensure_table(conn) -> None:
@@ -806,6 +808,16 @@ def _analyze(conn, act, sport) -> dict | None:
         power["tss"] = None                      # load stays on heart rate until there's a real meter
         power["verdict"] = "Estimated · " + power["verdict"]
     cadence = _cad_card(sport, s1["cad"], moving) if s1.get("cad") else None
+    blocks = steps = None
+    try:
+        from domains.health import workout_blocks as wb
+        if sport == "ride" and indoor and power and not est:
+            blocks = wb.blocks(s1["pw"], moving, s1.get("hr"), s1.get("cad"), ftp)
+        flat = wb.plan_steps(wb.plan_session(conn, act["id"])) if sport in ("ride", "run") else None
+        if flat:
+            steps = wb.steps(flat, s1, moving, ftp, sport)
+    except Exception:
+        blocks = steps = None
     temp = [t for t, m in zip(s1.get("temp") or [], moving) if m and t is not None]
 
     try:
@@ -826,6 +838,7 @@ def _analyze(conn, act, sport) -> dict | None:
         "temp_c": {"avg": round(sum(temp) / len(temp)), "min": round(min(temp)), "max": round(max(temp))}
         if len(temp) > 60 else None,
         "hr": hr, "pace": pace, "power": power, "elevation": elev, "cadence": cadence, "intervals": iv,
+        "blocks": blocks, "steps": steps,
         "series": _series(sport, secs, s1, moving, grade_grid, has_dist),
     }
 

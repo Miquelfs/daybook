@@ -423,13 +423,11 @@ def _session_out(row: sqlite3.Row, conn: Optional[sqlite3.Connection] = None) ->
     keys = row.keys()
     structure = None
     if "structure_json" in keys and row["structure_json"]:
+        from domains.health.garmin.workout_push import prescribed
         try:
-            structure = json.loads(row["structure_json"])
+            structure = prescribed(row)          # what the watch / MyWhoosh gets, step for step
         except Exception:
             structure = None
-    if structure:
-        from domains.training.vo2_boost import as_ridden
-        structure = as_ridden(structure, row["session_type"], row["intensity_zone"])
     if structure and conn is not None:
         from domains.training.b_race import render_structure
         structure = render_structure(structure, conn)

@@ -828,14 +828,14 @@ def _linked_plan_session(conn: sqlite3.Connection, activity_id: str):
     from datetime import date as _date
     structure = None
     if "structure_json" in ps.keys() and ps["structure_json"]:
+        from domains.health.garmin.workout_push import prescribed
         try:
-            structure = json.loads(ps["structure_json"])
+            structure = prescribed(ps)            # what the watch / MyWhoosh got, step for step
         except Exception:
             structure = None
         if structure:
             from domains.training.b_race import render_structure
-            from domains.training.vo2_boost import as_ridden
-            structure = render_structure(as_ridden(structure, ps["session_type"], ps["intensity_zone"]), conn)
+            structure = render_structure(structure, conn)
 
     weeks_to_race = None
     if ps["race_date"]:

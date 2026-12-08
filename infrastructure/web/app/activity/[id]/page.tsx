@@ -18,6 +18,7 @@ import { WithPicker } from "@/components/plan/WithPicker";
 import { ActivitySplitsChart } from "@/components/ActivitySplitsChart";
 import { BestEffortsCard, SameRouteCard } from "@/components/activity/EffortsCards";
 import { PlannedVsActual } from "@/components/PlannedVsActual";
+import { PowerBlocks } from "@/components/activity/PowerBlocks";
 import { FitFileCard } from "@/components/activity/FitFileCard";
 import { SPORT_COLORS, activityTypeLabel, sportOf, usesElapsed } from "@/lib/sport";
 import { ColSign, hms, ordinal } from "@/components/training/ColSign";
@@ -382,6 +383,7 @@ export default async function ActivityPage({ params }: Props) {
           splits={activity.splits ?? []}
           intervals={analysis?.intervals}
           hrPlan={analysis?.hr?.plan}
+          steps={analysis?.steps}
           power={analysis?.power ? { np: analysis.power.np, avg: analysis.power.avg, estimated: !!analysis.power.estimated } : null}
           activity={{
             duration_seconds: activity.duration_seconds,
@@ -392,6 +394,8 @@ export default async function ActivityPage({ params }: Props) {
           }}
         />
       )}
+
+      {analysis?.blocks && analysis.blocks.length > 1 && <PowerBlocks blocks={analysis.blocks} />}
 
       {/* Training impact — load, fitness/fatigue/form, efficiency trend, race readiness */}
       {impact && <TrainingImpactCard impact={impact} sport={sport} />}

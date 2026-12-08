@@ -1666,6 +1666,28 @@ export interface AnalysisIntervals {
   fade_pct: number | null; avg_recovery_s: number | null;
 }
 
+/** A steady stretch of a trainer ride (domains/health/workout_blocks.blocks). */
+export interface PowerBlock {
+  start_s: number; secs: number; avg_w: number; pct_ftp: number | null; zone: string | null;
+  avg_hr: number | null; max_hr: number | null; avg_cad: number | null;
+}
+
+/** One prescribed step (as pushed to MyWhoosh / the watch) against what was done in its window. */
+export interface WorkoutStep {
+  label: string; zone: string; work: boolean; secs: number; rep: number | null; reps: number | null;
+  start_s: number; done_s: number; status: "done" | "partial" | "skipped";
+  target_lo?: number; target_hi?: number; avg_w?: number | null; pct_ftp?: number;
+  avg_hr?: number; max_hr?: number; avg_cad?: number; pace_s_km?: number | null;
+  verdict?: "on" | "below" | "above";
+}
+
+export interface WorkoutSteps {
+  offset_s: number; rows: WorkoutStep[]; planned_s: number;
+  work: { avg_w: number; target_lo: number | null; target_hi: number | null; secs: number; avg_hr: number | null;
+          pct_ftp: number | null; verdict: "on" | "below" | "above" | null } | null;
+  work_done: number; work_planned: number; skipped: string[];
+}
+
 export interface ActivityAnalysis {
   sport: "ride" | "run" | "swim" | "hike" | "other";
   indoor: boolean;
@@ -1705,6 +1727,8 @@ export interface ActivityAnalysis {
   cadence: { avg: number; max: number; unit: string; bands: { band: string; pct: number }[]; verdict: string } | null;
   /** The work set when the stream shows a regular reps/recoveries pattern (from power, else pace). */
   intervals?: AnalysisIntervals | null;
+  blocks?: PowerBlock[] | null;
+  steps?: WorkoutSteps | null;
   series: {
     x_unit: "km" | "min";
     points: { x: number; hr?: number; spd?: number; alt?: number; pw?: number; cad?: number; grade?: number }[];
