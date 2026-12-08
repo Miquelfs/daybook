@@ -582,6 +582,46 @@ def get_activity_wind(
     return {"wind": compute(conn, activity_id, force=refresh)}
 
 
+@router.post("/import-fit")
+async def import_trainer_fit(
+    conn: Annotated[sqlite3.Connection, Depends(get_db)],
+    file: UploadFile = File(...),
+):
+    """A trainer-app ride (MyWhoosh …) as an activity of its own — merged into the watch's when it recorded it too."""
+    from domains.health import trainer_import
+    from domains.health.fit_file import FitError
+    from infrastructure.db.usertime import current_tz
+    data = await file.read()
+    if len(data) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="FIT file too large")
+    try:
+        res = trainer_import.import_fit(conn, data, file.filename, current_tz())
+    except (FitError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    trainer_import.finish(conn, res)
+    return res
+
+
+@router.post("/import-intervals")
+def import_from_intervals(conn: Annotated[sqlite3.Connection, Depends(get_db)], days: int = Query(14, ge=1, le=90)):
+    """Pull now: trainer rides on Intervals.icu (MyWhoosh uploads there) that aren't from Garmin / Strava."""
+    import os
+    from domains.health import trainer_import
+    from infrastructure.db.usertime import current_tz
+    key = os.getenv("INTERVALS_API_KEY", "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="INTERVALS_API_KEY isn't set on the Pi")
+    log: list[str] = []
+    try:
+        out = trainer_import.pull(conn, trainer_import.Client(key), current_tz(), days, log=log.append)
+    except Exception as e:                                   # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Intervals.icu: {e}")
+    for res in out:
+        if res["status"] in ("created", "merged"):
+            trainer_import.finish(conn, res, log=log.append)
+    return {"imported": out, "log": log}
+
+
 @router.post("/{activity_id}/fit")
 async def attach_fit(
     activity_id: str,

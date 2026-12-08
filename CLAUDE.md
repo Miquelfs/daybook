@@ -189,6 +189,13 @@ sport (`activity_duplicates` keeps the dropped copy so a resync skips it), re-ma
 days (`domains/training/autolink.py`) and recomputes training load from there. Estimated ride power uses a per-ride
 bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip from the power card).
 
+Trainer-app rides without the watch (MyWhoosh …): `domains/health/trainer_import.py` makes a `source='trainer'`,
+`indoor_cycling` activity from the .fit alone (`POST /activities/import-fit`, the Omyra **Log** sheet) or from
+Intervals.icu (`--pull`, hourly `step trainer_pull`, + "Pull from Intervals.icu" → `POST /activities/import-intervals`:
+rides not from Garmin/Strava, original file). If the watch recorded it too the file merges into the watch's
+(`fit_import.attach`); a watch copy synced later absorbs it (`trainer_import.reconcile`, after the Garmin sync). Raw files
+in `trainer_imports.raw_gz`. Autolink also fills a session ticked done by hand with no activity yet.
+
 Prescribed steps everywhere (plan, day, activity, both pushes) are `workout_push.prescribed()` → `trimmed_structure` →
 `domains/training/session_fit.fit`: the steps always sum to the day's minutes, by design — longer: a test's cool-down /
 the session's own aerobic block grows, else the warm-up to 20' then an "Aerobic block" (Z2) after the set; shorter: aerobic

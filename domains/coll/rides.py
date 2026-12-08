@@ -384,7 +384,10 @@ def absorb(conn, coll_id: str, garmin_id: str) -> None:
             conn.execute("UPDATE plan_sessions SET completed_activity_id=? WHERE completed_activity_id=?",
                          (garmin_id, coll_id))
     conn.execute("DELETE FROM activities WHERE id=?", (coll_id,))
-    conn.execute("UPDATE coll_rides SET status='merged', activity_id=? WHERE activity_id=?", (garmin_id, coll_id))
+    try:            # also used for trainer-app rides (domains/health/trainer_import.py), where there is no Coll ride
+        conn.execute("UPDATE coll_rides SET status='merged', activity_id=? WHERE activity_id=?", (garmin_id, coll_id))
+    except sqlite3.OperationalError:
+        pass
 
 
 def reconcile(conn, tz: str, days: int = 21) -> list[tuple[str, str]]:

@@ -411,6 +411,14 @@ def sync_activities(client, conn, start: str, end: str, force: bool, fetch_strea
                     print(f"  coll ride {coll_id} → merged into {garmin_id}", file=sys.stderr)
             except Exception as e:                       # noqa: BLE001
                 print(f"  WARN coll reconcile: {e}", file=sys.stderr)
+            # a trainer-app ride (MyWhoosh) the watch also recorded: the file merges into the watch's
+            try:
+                from domains.health.trainer_import import reconcile as trainer_reconcile
+                from infrastructure.db.usertime import current_tz
+                for tid, garmin_id in trainer_reconcile(conn, current_tz()):
+                    print(f"  trainer ride {tid} → merged into {garmin_id}", file=sys.stderr)
+            except Exception as e:                       # noqa: BLE001
+                print(f"  WARN trainer reconcile: {e}", file=sys.stderr)
             # rides of a Coll route (the watch's too) against the route's plan (domains/coll/review.py)
             try:
                 from domains.coll.review import scan

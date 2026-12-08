@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import Link from "next/link";
 import { activityIcon } from "@/lib/api";
 import { localISODate } from "@/lib/dates";
 
@@ -8,6 +9,69 @@ const SPORT_TYPES = [
   "running", "cycling", "swimming", "hiking", "walking",
   "strength_training", "yoga", "tennis", "rowing", "other",
 ];
+
+type ImportResult = { activity_id: string; status: "created" | "merged" | "exists"; date: string };
+
+const IMPORT_SAID: Record<ImportResult["status"], string> = {
+  created: "Added",
+  merged: "Merged into the watch's recording",
+  exists: "Already in Daybook",
+};
+
+/** A ride done in MyWhoosh / Zwift without the watch: its .fit, or Intervals.icu (MyWhoosh uploads there). */
+function TrainerImport({ onSaved }: { onSaved: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<"file" | "pull" | null>(null);
+  const [done, setDone] = useState<ImportResult[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(kind: "file" | "pull", req: () => Promise<Response>) {
+    setBusy(kind); setError(null); setDone(null);
+    try {
+      const res = await req();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(data.detail ?? `Failed (${res.status})`); return; }
+      const out: ImportResult[] = kind === "file" ? [data] : data.imported ?? [];
+      setDone(out);
+      if (out.length) onSaved();
+    } catch { setError("Couldn't reach the Pi"); }
+    finally { setBusy(null); }
+  }
+
+  function upload(file: File) {
+    const fd = new FormData();
+    fd.append("file", file);
+    run("file", () => fetch("/api/activities/import-fit", { method: "POST", body: fd }));
+  }
+
+  return (
+    <div className="flex flex-col gap-2 pb-4 mb-4 border-b border-[#27272A]">
+      <p className="text-[10px] uppercase tracking-wider text-[#71717A]">From a trainer app</p>
+      <p className="text-xs text-[#71717A]">A MyWhoosh / Zwift ride without the watch: power, HR, cadence — linked to the day&apos;s planned session and counted in your load. If the watch recorded it too, the file merges into that.</p>
+      <div className="flex gap-2">
+        <button type="button" disabled={!!busy} onClick={() => input.current?.click()}
+          className="flex-1 text-xs px-3 py-2 rounded-lg border border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] disabled:text-[#52525B]">
+          {busy === "file" ? "Importing…" : "Upload .fit"}
+        </button>
+        <button type="button" disabled={!!busy} onClick={() => run("pull", () => fetch("/api/activities/import-intervals", { method: "POST" }))}
+          className="flex-1 text-xs px-3 py-2 rounded-lg border border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] disabled:text-[#52525B]">
+          {busy === "pull" ? "Pulling…" : "Pull from Intervals.icu"}
+        </button>
+        <input ref={input} type="file" accept=".fit,.FIT,.gz,application/octet-stream" className="hidden"
+          onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+      </div>
+      {error && <p className="text-xs text-[#EF4444]">{error}</p>}
+      {done && done.length === 0 && <p className="text-xs text-[#71717A]">No new trainer rides on Intervals.icu (last 14 days).</p>}
+      {done?.map(r => (
+        <Link key={r.activity_id} href={`/activity/${encodeURIComponent(r.activity_id)}`}
+          className="text-xs text-[#A1A1AA] hover:text-[#F59E0B]">
+          {IMPORT_SAID[r.status]} · {r.date} → open the ride
+        </Link>
+      ))}
+      <p className="text-[10px] text-[#52525B]">Hourly, rides on Intervals.icu come in by themselves.</p>
+    </div>
+  );
+}
 
 type ActivityForm = {
   date: string;
@@ -66,9 +130,11 @@ export function AddActivitySheet({ onClose, onSaved }: { onClose: () => void; on
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60" onClick={onClose}>
       <div className="w-full sm:max-w-md bg-[#09090B] border border-[#27272A] rounded-t-2xl sm:rounded-xl p-5 pb-8 sm:pb-5 max-h-[90dvh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold">Log activity manually</h2>
+          <h2 className="text-sm font-semibold">Add activity</h2>
           <button onClick={onClose} className="text-[#52525B] hover:text-[#A1A1AA] text-lg leading-none">×</button>
         </div>
+        <TrainerImport onSaved={onSaved} />
+        <p className="text-[10px] uppercase tracking-wider text-[#71717A] mb-2">By hand</p>
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-1.5">
             {SPORT_TYPES.map(s => (

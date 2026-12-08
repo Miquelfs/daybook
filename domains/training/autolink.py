@@ -56,7 +56,7 @@ def autolink_sessions(
     on_date: Optional[str] = None,
 ) -> int:
     """
-    Link pending plan sessions to a same-day real activity of the matching
+    Link pending (or ticked-done, unrecorded) plan sessions to a same-day real activity of the matching
     discipline. Marks matched sessions completed (auto_matched=1), leaving
     rpe_actual untouched. Idempotent — only touches pending, unlinked sessions
     of active goals, and never reuses an activity already linked elsewhere.
@@ -67,7 +67,9 @@ def autolink_sessions(
 
     has_auto = "auto_matched" in {r["name"] for r in conn.execute("PRAGMA table_info(plan_sessions)")}
 
-    clauses = ["ps.status='pending'", "ps.completed_activity_id IS NULL", "rg.status='active'"]
+    # a session you ticked done by hand, with no recording yet, gets the activity once it arrives
+    # (a trainer-app ride imported later, a watch that synced late)
+    clauses = ["ps.status IN ('pending','completed')", "ps.completed_activity_id IS NULL", "rg.status='active'"]
     params: list = []
     if goal_id is not None:
         clauses.append("ps.goal_id=?")
@@ -77,7 +79,7 @@ def autolink_sessions(
         params.append(on_date)
 
     sessions = conn.execute(
-        f"""SELECT ps.id, ps.session_date, ps.discipline, ps.session_type
+        f"""SELECT ps.id, ps.session_date, ps.discipline, ps.session_type, ps.status
             FROM plan_sessions ps JOIN race_goals rg ON rg.id = ps.goal_id
             WHERE {' AND '.join(clauses)}
             ORDER BY ps.session_date, ps.discipline""",
@@ -116,7 +118,7 @@ def autolink_sessions(
         if not match_id:
             continue
         consumed.add(match_id)
-        auto_set = ", auto_matched=1" if has_auto else ""
+        auto_set = ", auto_matched=1" if has_auto and s["status"] == "pending" else ""
         conn.execute(
             f"""UPDATE plan_sessions
                 SET completed_activity_id=?, status='completed'{auto_set},

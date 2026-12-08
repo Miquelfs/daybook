@@ -215,6 +215,8 @@ step coach python -m domains.training.coach --auto
 step garmin_workout_push python -m domains.health.garmin.workout_push
 # Trainer sessions → Intervals.icu → MyWhoosh calendar (skips itself without INTERVALS_API_KEY).
 step mywhoosh_workout_push python -m domains.health.intervals_push
+# Rides done in MyWhoosh without the watch: Intervals.icu → activities (skips itself without INTERVALS_API_KEY).
+step trainer_pull python -m domains.health.trainer_import --pull
 
 # Activity detail sync: fetch splits, Garmin TE, physio metrics for new activities.
 log "Syncing Garmin activity details + physio (last 7 days)..."
