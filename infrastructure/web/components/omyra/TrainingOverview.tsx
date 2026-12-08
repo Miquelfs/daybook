@@ -9,7 +9,7 @@ import {
 } from "recharts";
 import { format, parseISO, subDays, startOfWeek, addDays } from "date-fns";
 import { ArrowRight, ChevronRight } from "lucide-react";
-import { activityIcon, fmtDuration, fmtDistance } from "@/lib/api";
+import { activityIcon, fmtDuration, fmtDistance, type PlanProjection } from "@/lib/api";
 import { SPORT_COLORS, sportOf } from "@/lib/sport";
 import { GoalRings } from "@/components/training/GoalRings";
 import { localISODate } from "@/lib/dates";
@@ -242,11 +242,61 @@ function FormCard() {
 
 const GOAL_STATUS: Record<string, { text: string; cls: string }> = {
   "there": { text: "at race-day fitness", cls: "text-emerald-400" },
-  "on track": { text: "on track", cls: "text-emerald-400" },
-  "behind": { text: "behind — build a little faster", cls: "text-amber-400" },
+  "on track": { text: "on track at the rate you ride the plan", cls: "text-emerald-400" },
+  "behind": { text: "short at your rate — ride more of the plan", cls: "text-amber-400" },
   "building": { text: "building at the pace you need", cls: "text-emerald-400" },
   "too steep": { text: "the gap needs more than a safe build rate", cls: "text-rose-400" },
 };
+
+const pct = (x: number) => `${Math.round(x * 100)} %`;
+
+/** What you've ridden of the plan, and race-day fitness at 100 % / 85 % / your rate / 60 % of what's left. */
+function PlanAccountability({ p }: { p: PlanProjection }) {
+  const d = p.done;
+  return (
+    <div className="mt-3">
+      {d.rate != null && (
+        <p className="text-xs text-[#A1A1AA] leading-relaxed">
+          So far you&apos;ve ridden <b className="text-[#FAFAFA]">{pct(d.rate)}</b> of the planned load
+          <span className="text-[#71717A]"> · sessions {d.sessions[0]}/{d.sessions[1]}
+            {d.long[1] ? ` · long rides ${d.long[0]}/${d.long[1]}` : ""}{d.key[1] ? ` · key ${d.key[0]}/${d.key[1]}` : ""}</span>
+        </p>
+      )}
+      <table className="w-full text-xs tabular-nums mt-2">
+        <thead>
+          <tr className="text-[10px] text-[#52525B] uppercase tracking-widest text-right">
+            <th className="text-left font-normal py-1">If you ride</th>
+            <th className="font-normal">Peak</th>
+            <th className="font-normal">Race eve</th>
+            <th className="font-normal">Form</th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.scenarios.map((r) => {
+            const there = r.race_eve >= p.target;
+            return (
+              <tr key={r.share} className={`text-right border-t border-[#18181B] ${r.yours ? "text-[#FAFAFA]" : "text-[#A1A1AA]"}`}>
+                <td className="text-left py-1.5">
+                  {r.share >= 1 ? "everything" : pct(r.share)}
+                  {r.yours && <span className="text-[#F59E0B]"> · your rate</span>}
+                </td>
+                <td title={`around ${format(parseISO(r.peak_date), "d MMM")}`}>~{r.peak}</td>
+                <td className={there ? "text-emerald-400" : r.yours ? "text-[#F59E0B]" : ""}>~{r.race_eve}</td>
+                <td>{r.form > 0 ? "+" : ""}{r.form}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="text-xs text-[#A1A1AA] mt-2 leading-relaxed">
+        {p.needed_share != null
+          ? <>To arrive at ~{p.target}, ride at least <b className="text-[#FAFAFA]">{pct(p.needed_share)}</b> of what&apos;s left. </>
+          : <>Even the whole plan stays under ~{p.target} — every session counts. </>}
+        <span className="text-[#71717A]">Skip the light days first: the long rides and key sessions carry the 312.</span>
+      </p>
+    </div>
+  );
+}
 
 /** Fitness now vs the race-day target, with the build rate needed vs the one you're on. */
 function GoalFitness({ fitness }: { fitness: number }) {
@@ -267,7 +317,14 @@ function GoalFitness({ fitness }: { fitness: number }) {
         <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${g.pct}%`, background: "var(--viz-i4)" }} />
       </div>
       <p className="text-sm mt-2"><span className={st.cls}>{st.text}</span></p>
-      {g.status !== "there" ? (
+      {g.plan ? (
+        <>
+          <PlanAccountability p={g.plan} />
+          {L.ramp_7d != null && L.ramp_7d > g.safe_ramp
+            ? <p className="text-xs text-rose-400 mt-1">This week&apos;s +{L.ramp_7d} is over the safe +{g.safe_ramp}/week — absorb it with easy days before building again.</p>
+            : null}
+        </>
+      ) : g.status !== "there" ? (
         <p className="text-xs text-[#A1A1AA] mt-1 leading-relaxed">
           To reach ~{g.target_fitness} you need <b className="text-[#FAFAFA]">+{g.needed_ramp_per_week} fitness a week</b> for
           the next {Math.max(1, g.weeks_to_race - 2)} weeks, then a 2-week taper.

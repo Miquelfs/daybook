@@ -163,7 +163,7 @@ def summary(conn: sqlite3.Connection, today: date | None = None) -> dict:
                    "ramp_7d": round(ramp_7d, 1) if ramp_7d is not None else None}
 
     if "race_goals" in t:
-        g = conn.execute("SELECT name, race_type, race_date FROM race_goals WHERE status='active' AND race_date >= ? "
+        g = conn.execute("SELECT rowid AS id, name, race_type, race_date FROM race_goals WHERE status='active' AND race_date >= ? "
                          "ORDER BY race_date LIMIT 1", (today.isoformat(),)).fetchone()
         if g:
             target = TARGET_CTL.get(g["race_type"], DEFAULT_TARGET_CTL)
@@ -181,4 +181,18 @@ def summary(conn: sqlite3.Connection, today: date | None = None) -> dict:
                            "target_fitness": target, "pct": round(min(100, now["ctl"] / target * 100)),
                            "needed_ramp_per_week": round(needed, 1), "projected_fitness": round(projected),
                            "safe_ramp": SAFE_RAMP, "status": status}
+            try:
+                from domains.training.plan_projection import project
+                plan = project(conn, g["id"], target, today)
+            except Exception:
+                plan = None
+            if plan:
+                # the plan as you ride it, not the last 4 weeks' ramp carried on for months
+                yours = next((r for r in plan["scenarios"] if r["yours"]), None)
+                if yours:
+                    out["goal"]["projected_fitness"] = yours["race_eve"]
+                    full = plan["scenarios"][0]["race_eve"]
+                    out["goal"]["status"] = ("there" if gap <= 0 else "on track" if yours["race_eve"] >= target
+                                             else "behind" if full >= target else "too steep")
+                out["goal"]["plan"] = plan
     return out

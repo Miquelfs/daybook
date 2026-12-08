@@ -1735,6 +1735,14 @@ export interface ActivityAnalysis {
   };
 }
 
+/** domains/training/plan_projection: race-day fitness at the share of the plan you ride. */
+export interface PlanProjection {
+  done: { rate: number | null; load_planned: number; load_done: number; sessions: [number, number];
+          long: [number, number]; key: [number, number] };
+  scenarios: { share: number; yours: boolean; race_eve: number; form: number; peak: number; peak_date: string }[];
+  needed_share: number | null; target: number; remaining_load: number; from: string;
+}
+
 // ── Activity training impact (GET /activities/{id}/impact) ───────────────────
 /** GET /training/fitness-summary — fitness/fatigue/form vs the race-day target, and fitness age. */
 export interface FitnessSummary {
@@ -1743,6 +1751,7 @@ export interface FitnessSummary {
     name: string; race_date: string; weeks_to_race: number; target_fitness: number; pct: number;
     needed_ramp_per_week: number; projected_fitness: number; safe_ramp: number;
     status: "there" | "on track" | "building" | "behind" | "too steep";
+    plan?: PlanProjection;
   } | null;
   fitness_age: {
     value: number; source: "daybook" | "garmin" | "estimate"; vo2max: number | null; age: number | null; delta: number | null; as_of: string;
