@@ -24,6 +24,7 @@ TAPER_A_DAYS, TAPER_B_DAYS = 10, 7
 NOTE_SWAP = "Swapped for an easy run — one gym a week, the other a run"
 NOTE_RUN = "Instead of the week's second gym"
 NOTE_TAPER = "No gym this close to {race} — legs fresh"
+NOTE_TAKEN = "Taken on by you"          # a set-aside session you chose to do after all: never set aside again
 
 
 def ensure_table(conn: sqlite3.Connection) -> None:
@@ -60,7 +61,8 @@ def _undo(conn, ch: dict) -> None:
 def _gyms(conn, goal_id: int, a: date, b: date) -> list:
     return conn.execute("""SELECT * FROM plan_sessions WHERE goal_id=? AND status='pending'
                            AND lower(session_type) LIKE 'strength%' AND session_date BETWEEN ? AND ?
-                           ORDER BY session_date, id""", (goal_id, a.isoformat(), b.isoformat())).fetchall()
+                           AND COALESCE(schedule_note, '') != ?
+                           ORDER BY session_date, id""", (goal_id, a.isoformat(), b.isoformat(), NOTE_TAKEN)).fetchall()
 
 
 def apply(conn: sqlite3.Connection, goal_id: int, today: date | None = None, replan: bool = True) -> dict:

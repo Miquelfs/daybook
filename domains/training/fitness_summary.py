@@ -177,7 +177,7 @@ def summary(conn: sqlite3.Connection, today: date | None = None) -> dict:
                       "on track" if ramp >= needed * 0.9 else
                       "too steep" if needed > SAFE_RAMP else
                       "building" if ramp_7d is not None and ramp_7d >= needed * 0.9 else "behind")
-            out["goal"] = {"name": g["name"], "race_date": g["race_date"], "weeks_to_race": weeks,
+            out["goal"] = {"id": g["id"], "name": g["name"], "race_date": g["race_date"], "weeks_to_race": weeks,
                            "target_fitness": target, "pct": round(min(100, now["ctl"] / target * 100)),
                            "needed_ramp_per_week": round(needed, 1), "projected_fitness": round(projected),
                            "safe_ramp": SAFE_RAMP, "status": status}

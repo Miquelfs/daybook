@@ -107,6 +107,16 @@ export function WeekPlanner({ goalId, initialDate, onClose }: {
       }),
     );
 
+  // a session the plan set aside (no slot, the gym/run swap): do it after all, on a day you pick
+  const takeOn = (s: PlannerSession, toDate: string) =>
+    act(() =>
+      fetch(`/api/race-plans/sessions/${s.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_date: toDate, status: "pending" }),
+      }),
+    );
+
   const toggleBlock = (d: PlannerDay) =>
     act(() => {
       if (d.context.blocked) {
@@ -237,6 +247,22 @@ export function WeekPlanner({ goalId, initialDate, onClose }: {
                                      onChange={() => act(async () => {})} />
                         )}
                       </div>
+                      {s.status === "displaced" && !past && (
+                        <select
+                          value=""
+                          disabled={busy}
+                          onChange={(e) => e.target.value && takeOn(s, e.target.value)}
+                          className="shrink-0 bg-[#09090B] border border-[#3F3F46] rounded-md text-[11px] text-[#F59E0B] px-1.5 py-1"
+                          aria-label="Take it on"
+                        >
+                          <option value="">Take it on…</option>
+                          {days.filter((o) => o.date >= today && !o.context.blocked).map((o) => (
+                            <option key={o.date} value={o.date}>
+                              {o.day_name.slice(0, 3)} {o.date.slice(8)}{o.sessions.some((x) => x.status === "pending") ? "" : " · free"}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {s.status === "pending" && !past && (
                         <select
                           value={s.session_date}

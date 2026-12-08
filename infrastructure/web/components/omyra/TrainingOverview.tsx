@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { formLabel } from "@/lib/form";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, AreaChart, Area,
 } from "recharts";
@@ -250,50 +250,109 @@ const GOAL_STATUS: Record<string, { text: string; cls: string }> = {
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
-/** What you've ridden of the plan, and race-day fitness at 100 % / 85 % / your rate / 60 % of what's left. */
-function PlanAccountability({ p }: { p: PlanProjection }) {
+/** What you've ridden of the plan, and race-day fitness at 100 % / 85 % / your rate / 60 % of what's left —
+ *  one line folded, the table and the taper open. */
+function PlanAccountability({ p, goalId }: { p: PlanProjection; goalId: number }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
   const d = p.done;
+  const yours = p.scenarios.find((r) => r.yours) ?? p.scenarios[0];
+  const t = p.taper;
+  const deep = !!t && t.mode === "standard" && t.drop >= 10;
+
+  async function setTaper(mode: string) {
+    setBusy(true);
+    try {
+      await fetch(`/api/race-plans/goals/${goalId}/taper`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }),
+      });
+      await qc.invalidateQueries({ queryKey: ["fitness-summary"] });
+      qc.invalidateQueries({ queryKey: ["omyra-week"] });
+      qc.invalidateQueries({ queryKey: ["omyra-upcoming"] });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="mt-3">
-      {d.rate != null && (
+      <button onClick={() => setOpen(!open)} className="w-full text-left group">
         <p className="text-xs text-[#A1A1AA] leading-relaxed">
-          So far you&apos;ve ridden <b className="text-[#FAFAFA]">{pct(d.rate)}</b> of the planned load
-          <span className="text-[#71717A]"> · sessions {d.sessions[0]}/{d.sessions[1]}
-            {d.long[1] ? ` · long rides ${d.long[0]}/${d.long[1]}` : ""}{d.key[1] ? ` · key ${d.key[0]}/${d.key[1]}` : ""}</span>
+          {d.rate != null && <>Ridden so far <b className="text-[#FAFAFA]">{pct(d.rate)}</b> of the plan · </>}
+          at that rate <b className={yours.race_eve >= p.target ? "text-emerald-400" : "text-[#F59E0B]"}>~{yours.race_eve}</b> on
+          race eve
+          {p.needed_share != null && <> · need <b className="text-[#FAFAFA]">{pct(p.needed_share)}</b> of what&apos;s left</>}
+          {deep && <span className="text-[#F59E0B]"> · deep taper</span>}
+          <span className="inline-flex items-center text-[#52525B] group-hover:text-[#A1A1AA] ml-1.5">
+            {open ? "less" : "details"}<ChevronRight size={12} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+          </span>
         </p>
-      )}
-      <table className="w-full text-xs tabular-nums mt-2">
-        <thead>
-          <tr className="text-[10px] text-[#52525B] uppercase tracking-widest text-right">
-            <th className="text-left font-normal py-1">If you ride</th>
-            <th className="font-normal">Peak</th>
-            <th className="font-normal">Race eve</th>
-            <th className="font-normal">Form</th>
-          </tr>
-        </thead>
-        <tbody>
-          {p.scenarios.map((r) => {
-            const there = r.race_eve >= p.target;
-            return (
-              <tr key={r.share} className={`text-right border-t border-[#18181B] ${r.yours ? "text-[#FAFAFA]" : "text-[#A1A1AA]"}`}>
-                <td className="text-left py-1.5">
-                  {r.share >= 1 ? "everything" : pct(r.share)}
-                  {r.yours && <span className="text-[#F59E0B]"> · your rate</span>}
-                </td>
-                <td title={`around ${format(parseISO(r.peak_date), "d MMM")}`}>~{r.peak}</td>
-                <td className={there ? "text-emerald-400" : r.yours ? "text-[#F59E0B]" : ""}>~{r.race_eve}</td>
-                <td>{r.form > 0 ? "+" : ""}{r.form}</td>
+      </button>
+
+      {open && (
+        <div className="mt-2">
+          {d.rate != null && (
+            <p className="text-[11px] text-[#71717A]">
+              Sessions {d.sessions[0]}/{d.sessions[1]}{d.long[1] ? ` · long rides ${d.long[0]}/${d.long[1]}` : ""}
+              {d.key[1] ? ` · key ${d.key[0]}/${d.key[1]}` : ""} · by planned load, so a long ride weighs more than a spin
+            </p>
+          )}
+          <table className="w-full text-xs tabular-nums mt-2">
+            <thead>
+              <tr className="text-[10px] text-[#52525B] uppercase tracking-widest text-right">
+                <th className="text-left font-normal py-1">If you ride</th>
+                <th className="font-normal">Peak</th>
+                <th className="font-normal">Race eve</th>
+                <th className="font-normal">Form</th>
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <p className="text-xs text-[#A1A1AA] mt-2 leading-relaxed">
-        {p.needed_share != null
-          ? <>To arrive at ~{p.target}, ride at least <b className="text-[#FAFAFA]">{pct(p.needed_share)}</b> of what&apos;s left. </>
-          : <>Even the whole plan stays under ~{p.target} — every session counts. </>}
-        <span className="text-[#71717A]">Skip the light days first: the long rides and key sessions carry the 312.</span>
-      </p>
+            </thead>
+            <tbody>
+              {p.scenarios.map((r) => {
+                const there = r.race_eve >= p.target;
+                return (
+                  <tr key={r.share} className={`text-right border-t border-[#18181B] ${r.yours ? "text-[#FAFAFA]" : "text-[#A1A1AA]"}`}>
+                    <td className="text-left py-1.5">
+                      {r.share >= 1 ? "everything" : pct(r.share)}
+                      {r.yours && <span className="text-[#F59E0B]"> · your rate</span>}
+                    </td>
+                    <td title={`around ${format(parseISO(r.peak_date), "d MMM")}`}>~{r.peak}</td>
+                    <td className={there ? "text-emerald-400" : r.yours ? "text-[#F59E0B]" : ""}>~{r.race_eve}</td>
+                    <td>{r.form > 0 ? "+" : ""}{r.form}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="text-xs text-[#A1A1AA] mt-2 leading-relaxed">
+            {p.needed_share != null
+              ? <>To arrive at ~{p.target}, ride at least <b className="text-[#FAFAFA]">{pct(p.needed_share)}</b> of what&apos;s left. </>
+              : <>Even the whole plan stays under ~{p.target} — every session counts. </>}
+            <span className="text-[#71717A]">Skip the light days first: the long rides and key sessions carry the 312.</span>
+          </p>
+
+          {t && (
+            <div className="mt-3 pt-3 border-t border-[#18181B]">
+              <p className="text-[10px] text-[#52525B] uppercase tracking-widest mb-1.5">
+                Taper · {t.mode === "light" ? "lighter" : "the plan's"}
+              </p>
+              <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                At {pct(t.share)} you peak at ~{t.now.peak} and arrive at ~{t.now.race_eve}, form {t.now.form > 0 ? "+" : ""}{t.now.form}
+                {t.drop >= 10 ? <> — <span className="text-[#F59E0B]">the taper sheds {t.drop}</span></> : null}.{" "}
+                {t.alt_mode === "light" ? "A lighter taper" : "The plan's taper"} (2–3 weeks out ×1.2 / ×1.35, intensity and
+                race week unchanged){t.alt_mode === "light" ? " would give" : " gives"}{" "}
+                <b className="text-[#FAFAFA]">~{t.alt.race_eve}</b>, form {t.alt.form > 0 ? "+" : ""}{t.alt.form}
+                {t.alt_needed_share != null && <> — and you&apos;d need {pct(t.alt_needed_share)} of what&apos;s left</>}.
+                <span className="text-[#71717A]"> Fresh is +10 to +25 on race day; well above that is fitness left on the table.</span>
+              </p>
+              <button onClick={() => setTaper(t.alt_mode)} disabled={busy}
+                      className="mt-2 text-xs px-3 py-1.5 rounded-lg border border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46] disabled:opacity-50">
+                {busy ? "Re-planning…" : t.alt_mode === "light" ? "Switch to the lighter taper" : "Back to the plan's taper"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -319,7 +378,7 @@ function GoalFitness({ fitness }: { fitness: number }) {
       <p className="text-sm mt-2"><span className={st.cls}>{st.text}</span></p>
       {g.plan ? (
         <>
-          <PlanAccountability p={g.plan} />
+          <PlanAccountability p={g.plan} goalId={g.id} />
           {L.ramp_7d != null && L.ramp_7d > g.safe_ramp
             ? <p className="text-xs text-rose-400 mt-1">This week&apos;s +{L.ramp_7d} is over the safe +{g.safe_ramp}/week — absorb it with easy days before building again.</p>
             : null}

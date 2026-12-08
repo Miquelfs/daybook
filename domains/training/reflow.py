@@ -46,6 +46,7 @@ from datetime import date, timedelta
 
 from domains.training.day_context import REST_DUTIES, DayContextReader
 from domains.training.plan_templates.mallorca_312 import BOOST_TYPE   # the weekly VO2 boost
+from domains.training.taper import factor as taper_factor, mode_of
 
 ROLE_ORDER = {"long": 0, "long2": 1, "key": 2, "easy": 3, "gym": 4, "run": 5}
 
@@ -58,6 +59,8 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE plan_sessions ADD COLUMN role TEXT")
     if "eff_override" not in cols:          # a deliberate length (recovery week, taper) reflow must keep
         conn.execute("ALTER TABLE plan_sessions ADD COLUMN eff_override INTEGER")
+    if "taper" not in {r[1] for r in conn.execute("PRAGMA table_info(race_goals)")}:
+        conn.execute("ALTER TABLE race_goals ADD COLUMN taper TEXT")       # NULL = the plan's, 'light'
     if "vo2_choice" not in cols:            # the Z2 + VO2 ride: NULL = the plan decides, 'on' / 'off' = yours
         conn.execute("ALTER TABLE plan_sessions ADD COLUMN vo2_choice TEXT")
     conn.execute("""CREATE TABLE IF NOT EXISTS training_day_blocks (
@@ -122,7 +125,7 @@ def reflow_goal(conn: sqlite3.Connection, goal_id: int, verbose: bool = False,
 
     changes: list[dict] = []
     for monday, sess in sorted(weeks.items()):
-        changes += _reflow_week(conn, monday, sess, reader, today, race, vf)
+        changes += _reflow_week(conn, monday, sess, reader, today, race, vf, mode_of(goal))
     conn.commit()
     if verbose:
         for c in changes:
@@ -130,7 +133,7 @@ def reflow_goal(conn: sqlite3.Connection, goal_id: int, verbose: bool = False,
     return changes
 
 
-def _reflow_week(conn, monday, sessions, reader, today, race, vf) -> list[dict]:
+def _reflow_week(conn, monday, sessions, reader, today, race, vf, taper_mode: str = "standard") -> list[dict]:
     days = [monday + timedelta(days=i) for i in range(7)]
     days = [d for d in days if d >= today and d < race]
     if not days:
@@ -145,8 +148,8 @@ def _reflow_week(conn, monday, sessions, reader, today, race, vf) -> list[dict]:
             movable.append(s)
         elif s["status"] in ("pending", "completed"):
             fixed.append(s)
-    if not movable:
-        return []
+    if not movable and not any(f["session_type"] == BOOST_TYPE and f["is_displaced"] for f in fixed):
+        return []                       # (a Z2 + VO2 you placed yourself still gets its set decided)
 
     ctx = {d: reader.context(d.isoformat()) for d in days}
     cap = {d: ctx[d]["window_min"] for d in days}
@@ -161,7 +164,7 @@ def _reflow_week(conn, monday, sessions, reader, today, race, vf) -> list[dict]:
     def base_eff(s) -> int:
         if "eff_override" in s.keys() and s["eff_override"]:
             return s["eff_override"]
-        return max(10, round(s["duration_min"] * vf))
+        return max(10, round(s["duration_min"] * vf * taper_factor(taper_mode, date.fromisoformat(s["session_date"]), race)))
 
     def role(s) -> str:
         return s["role"] or infer_role(s["session_type"], s["duration_min"], s["intensity_zone"])

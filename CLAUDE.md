@@ -200,7 +200,10 @@ steps on the recording (done / partial / skipped, power per step); Planned vs ac
 Hand-placed sessions (`is_displaced`) stay put; the hourly reflow arranges the rest around them. Warnings (`_session_warnings`,
 on `/goals/{id}/week` and the next 3 weeks of `/goals/{id}/sessions`): a pinned session longer than its day's window / on a
 no-ride day / hard on an easy-only day, and a Z2 + VO2 ride whose set is off (its note names a well-spaced day held by a pinned
-session). `plan_sessions.vo2_choice` (NULL = the plan decides, 'on' / 'off' = yours; PATCH re-plans at once) — also for a pinned boost.
+session). `plan_sessions.vo2_choice` (NULL = the plan decides, 'on' / 'off' = yours) — also for a pinned boost. A move / skip / take-on PATCH
+re-plans at once. A set-aside session (no slot, gym/run swap) can be taken on: pending + pinned, note `gym_runs.NOTE_TAKEN`, never set
+aside again. Taper depth: `race_goals.taper` (NULL = the plan's, 'light': 13–19 days out ×1.2, 6–12 ×1.35 — `domains/training/taper.py`,
+applied in reflow's base_eff); the readiness card's projection (`plan_projection`) shows the other depth and switches it (`POST /goals/{id}/taper`).
 
 Course rehearsals: a template session can name a route (`"route": stem` → `domains/training/plan_templates/routes/<stem>.gpx`).
 `domains/training/plan_routes.sync()` (after every materialise + API startup, idempotent) gives the matching pending session

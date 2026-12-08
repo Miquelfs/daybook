@@ -115,5 +115,26 @@ def project(conn: sqlite3.Connection, goal_id: int, target: float, today: date |
             else:
                 lo = mid
         need = round(hi, 2)
-    return {"done": so_far, "scenarios": rows, "needed_share": need, "target": target,
+    # the taper: what the other depth would give, at your rate and in full
+    from domains.training.taper import factor, mode_of
+    gr = conn.execute("SELECT * FROM race_goals WHERE id=?", (goal_id,)).fetchone()
+    mode = mode_of(gr)
+    alt_mode = "standard" if mode == "light" else "light"
+    alt_plan = {d: v * factor(alt_mode, d, race) / factor(mode, d, race) for d, v in plan.items()}
+    share = you if you is not None else 1.0
+    cur, alt = (_run(row["ctl"], row["atl"], start, race, p_, share) for p_ in (plan, alt_plan))
+    alt_need = None
+    if _run(row["ctl"], row["atl"], start, race, alt_plan, 1.0)["race_eve"] >= target:
+        lo, hi = 0.0, 1.0
+        for _ in range(16):
+            mid = (lo + hi) / 2
+            if _run(row["ctl"], row["atl"], start, race, alt_plan, mid)["race_eve"] >= target:
+                hi = mid
+            else:
+                lo = mid
+        alt_need = round(hi, 2)
+    taper = {"mode": mode, "alt_mode": alt_mode, "share": round(share, 2),
+             "now": cur, "alt": alt, "alt_needed_share": alt_need,
+             "drop": cur["peak"] - cur["race_eve"]}
+    return {"done": so_far, "scenarios": rows, "needed_share": need, "target": target, "taper": taper,
             "remaining_load": round(sum(plan.values())), "from": start.isoformat()}

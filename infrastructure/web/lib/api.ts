@@ -1741,6 +1741,12 @@ export interface PlanProjection {
           long: [number, number]; key: [number, number] };
   scenarios: { share: number; yours: boolean; race_eve: number; form: number; peak: number; peak_date: string }[];
   needed_share: number | null; target: number; remaining_load: number; from: string;
+  taper?: {
+    mode: "standard" | "light"; alt_mode: "standard" | "light"; share: number; drop: number;
+    now: { race_eve: number; form: number; peak: number; peak_date: string };
+    alt: { race_eve: number; form: number; peak: number; peak_date: string };
+    alt_needed_share: number | null;
+  };
 }
 
 // ── Activity training impact (GET /activities/{id}/impact) ───────────────────
@@ -1748,7 +1754,7 @@ export interface PlanProjection {
 export interface FitnessSummary {
   load: { fitness: number; fatigue: number; form: number; ramp_per_week: number; ramp_7d: number | null } | null;
   goal: {
-    name: string; race_date: string; weeks_to_race: number; target_fitness: number; pct: number;
+    id: number; name: string; race_date: string; weeks_to_race: number; target_fitness: number; pct: number;
     needed_ramp_per_week: number; projected_fitness: number; safe_ramp: number;
     status: "there" | "on track" | "building" | "behind" | "too steep";
     plan?: PlanProjection;

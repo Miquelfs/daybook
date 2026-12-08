@@ -347,3 +347,52 @@ class Vo2ChoiceTest(HardSportTest):
         rf.reflow_goal(self.c, 1)
         self.assertEqual(self.boost()["intensity_zone"], "Z2")
         self.assertIn("your pick", self.boost()["schedule_note"])
+
+
+class TaperTest(ReflowTest):
+    """A lighter taper lengthens the two weeks before race week; race week and intensity stay."""
+
+    def mins(self, a, b):
+        return self.c.execute("SELECT COALESCE(SUM(effective_duration_min), 0) FROM plan_sessions WHERE status='pending' "
+                              "AND session_date BETWEEN ? AND ?", (a, b)).fetchone()[0]
+
+    def test_light_taper(self):
+        from domains.training.taper import factor
+        from datetime import date
+        race = date(2027, 4, 24)
+        self.assertEqual(factor("light", date(2027, 4, 8), race), 1.2)
+        self.assertEqual(factor("light", date(2027, 4, 15), race), 1.35)
+        self.assertEqual(factor("light", date(2027, 4, 21), race), 1.0)
+        self.assertEqual(factor("standard", date(2027, 4, 15), race), 1.0)
+        before = (self.mins("2027-04-05", "2027-04-18"), self.mins("2027-04-19", "2027-04-23"))
+        zones = self.c.execute("SELECT id, intensity_zone FROM plan_sessions WHERE session_date >= '2027-04-05'").fetchall()
+        self.c.execute("UPDATE race_goals SET taper='light' WHERE id=1")
+        rf.reflow_goal(self.c, 1)
+        after = (self.mins("2027-04-05", "2027-04-18"), self.mins("2027-04-19", "2027-04-23"))
+        self.assertGreater(after[0], before[0] * 1.15)
+        self.assertEqual(after[1], before[1])
+        self.assertEqual(zones, self.c.execute("SELECT id, intensity_zone FROM plan_sessions "
+                                               "WHERE session_date >= '2027-04-05'").fetchall())
+
+
+class TakeOnTest(unittest.TestCase):
+    def test_a_gym_you_take_on_is_never_swapped_again(self):
+        from domains.training import gym_runs
+        c = plan_db()
+        c.execute("INSERT INTO race_goals(name, race_type, race_date, plan_start_date, available_days) "
+                  "VALUES('M312','mallorca_312','2027-04-24','2026-12-07','')")
+        rf._ensure_columns(c)
+        for d in ("2026-12-08", "2026-12-10"):
+            c.execute("""INSERT INTO plan_sessions(goal_id, session_date, original_date, week_number, session_type,
+                         discipline, duration_min, intensity_zone, is_optional, effective_duration_min, role)
+                         VALUES(1,?,?,1,'Strength - Gym (legs + core)','other',50,'Z2',0,50,'gym')""", (d, d))
+        gym_runs.ensure_table(c)
+        c.execute("INSERT INTO gym_run_swaps (goal_id, enabled) VALUES (1, 1)")
+        gym_runs.apply(c, 1, today=__import__("datetime").date(2026, 12, 7), replan=False)
+        aside = c.execute("SELECT id FROM plan_sessions WHERE status='displaced'").fetchall()
+        self.assertEqual(len(aside), 1)
+        c.execute("UPDATE plan_sessions SET status='pending', is_displaced=1, schedule_note=? WHERE id=?",
+                  (gym_runs.NOTE_TAKEN, aside[0]["id"]))
+        gym_runs.apply(c, 1, today=__import__("datetime").date(2026, 12, 7), replan=False)
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM plan_sessions WHERE lower(session_type) LIKE 'strength%' "
+                                   "AND status='pending'").fetchone()[0], 2)

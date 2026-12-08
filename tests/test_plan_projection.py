@@ -58,6 +58,13 @@ class ProjectionTest(unittest.TestCase):
                        p["needed_share"])
         self.assertGreaterEqual(need["race_eve"], 70)
 
+    def test_taper_alternative(self):
+        p = pp.project(self.c, 1, 70, TODAY)
+        t = p["taper"]
+        self.assertEqual((t["mode"], t["alt_mode"]), ("standard", "light"))
+        self.assertGreaterEqual(t["alt"]["race_eve"], t["now"]["race_eve"])      # lighter keeps more fitness
+        self.assertLessEqual(t["alt"]["form"], t["now"]["form"])
+
     def test_summary_uses_the_plan_not_the_ramp(self):
         g = fs.summary(self.c, TODAY)["goal"]
         self.assertIn("plan", g)

@@ -2037,6 +2037,11 @@ def patch_session(session_id: int, body: SessionPatch, conn: DB):
         updates.append("session_date=?")
         params.append(body.session_date)
         updates.append("is_displaced=1")
+        if row["status"] == "displaced" and body.status == "pending":
+            # a session the plan set aside (no slot, the gym/run swap) — you're taking it on after all
+            from domains.training.gym_runs import NOTE_TAKEN
+            updates.append("schedule_note=?")
+            params.append(NOTE_TAKEN)
 
     if body.status is not None:
         if body.status not in ("pending", "completed", "skipped", "displaced"):
@@ -2080,8 +2085,12 @@ def patch_session(session_id: int, body: SessionPatch, conn: DB):
     )
     conn.commit()
 
-    if body.vo2_choice is not None:              # the set goes on / off now, not at the next hourly re-plan
-        reflow_goal(conn, row["goal_id"])
+    if body.vo2_choice is not None or body.session_date is not None or body.status in ("pending", "skipped"):
+        # re-plan now, not at the next hourly pass: the rest of the week, the VO2 set, the notes
+        try:
+            reflow_goal(conn, row["goal_id"])
+        except Exception:                        # noqa: BLE001 — the move itself is saved
+            pass
 
     # Injury override: update affected future sessions
     if body.injury_override:
@@ -2161,6 +2170,24 @@ def _session_warnings(s: dict, cx: dict, day: str, boost_type: str) -> list[dict
         if note.startswith("VO2 set off"):
             out.append({"kind": "vo2", "text": note})
     return out
+
+
+class TaperBody(BaseModel):
+    mode: str                                  # 'standard' (the plan's) · 'light'
+
+
+@router.post("/goals/{goal_id}/taper")
+def set_taper(goal_id: int, body: TaperBody, conn: DB):
+    """How deep the taper before the race is (domains.training.taper); re-plans the weeks it touches."""
+    from domains.training.taper import MODES
+    if body.mode not in MODES:
+        raise HTTPException(status_code=422, detail=f"mode is one of {', '.join(MODES)}")
+    _row(conn, "race_goals", goal_id)
+    _ensure_reflow_columns(conn)
+    conn.execute("UPDATE race_goals SET taper=? WHERE id=?", (None if body.mode == "standard" else body.mode, goal_id))
+    conn.commit()
+    reflow_goal(conn, goal_id)
+    return {"goal_id": goal_id, "taper": body.mode}
 
 
 @router.get("/goals/{goal_id}/week")
