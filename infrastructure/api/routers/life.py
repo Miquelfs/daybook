@@ -12,6 +12,7 @@ Endpoints:
 """
 
 import io
+import json
 import sqlite3
 from datetime import date as date_cls, timedelta
 from pathlib import Path
@@ -477,3 +478,87 @@ def get_grid(conn: DB):
         today=today.isoformat(),
         cells=cells,
     )
+
+
+# ─── One year of your life (a grid row) ────────────────────────────────────────
+
+def _year_bounds(birthdate: date_cls, age: int) -> tuple[date_cls, date_cls]:
+    def bday(y: int) -> date_cls:
+        try:
+            return date_cls(y, birthdate.month, birthdate.day)
+        except ValueError:                                   # 29 Feb
+            return date_cls(y, 3, 1)
+    return bday(birthdate.year + age), bday(birthdate.year + age + 1) - timedelta(days=1)
+
+
+def _q(conn, sql: str, params: tuple, default=None):
+    try:
+        return conn.execute(sql, params).fetchall()
+    except sqlite3.OperationalError:                         # a table this install doesn't have
+        return default if default is not None else []
+
+
+@router.get("/year/{age}")
+def get_year(age: int, conn: DB):
+    """A grid row — birthday to birthday — in numbers: how the days felt, trips and countries, sport,
+    flights, restaurants and books. Only what Daybook holds; a year before your data is mostly empty."""
+    profile = conn.execute("SELECT birthdate FROM user_profile WHERE id = 1").fetchone()
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profile not set")
+    if not 0 <= age < LIFE_YEARS:
+        raise HTTPException(status_code=422, detail="age out of range")
+    birth = date_cls.fromisoformat(profile["birthdate"])
+    start, end = _year_bounds(birth, age)
+    today = date_cls.today()
+    out: dict = {"age": age, "start": start.isoformat(), "end": end.isoformat(),
+                 "state": "ahead" if start > today else "now" if end >= today else "past"}
+    if start > today:
+        return out
+    s, e = start.isoformat(), min(end, today).isoformat()
+
+    m = _q(conn, "SELECT COUNT(mood), AVG(mood), AVG(energy) FROM days WHERE date BETWEEN ? AND ? AND mood IS NOT NULL",
+           (s, e))
+    if m and m[0][0]:
+        out["mood"] = {"days": m[0][0], "avg": round(m[0][1], 1), "energy": round(m[0][2], 1) if m[0][2] else None}
+
+    trips, countries, nights = [], [], 0
+    for t in _q(conn, """SELECT start_date, end_date, return_date, COALESCE(user_name, auto_name) AS name,
+                                countries_json, primary_country FROM trips
+                         WHERE COALESCE(hidden, 0) = 0 AND start_date BETWEEN ? AND ? ORDER BY start_date""", (s, e)):
+        try:
+            cs = json.loads(t["countries_json"] or "[]")
+        except ValueError:
+            cs = []
+        cs = cs or ([t["primary_country"]] if t["primary_country"] else [])
+        for c in cs:
+            if c and c not in countries:
+                countries.append(c)
+        n = (date_cls.fromisoformat(t["end_date"]) - date_cls.fromisoformat(t["start_date"])).days + 1
+        nights += n
+        trips.append({"start": t["start_date"], "end": t["end_date"], "name": t["name"], "nights": n})
+    if trips:
+        out["trips"] = {"count": len(trips), "nights": nights, "countries": countries, "list": trips}
+
+    a = _q(conn, """SELECT COUNT(*), SUM(COALESCE(moving_time_seconds, duration_seconds, 0)), SUM(COALESCE(distance_meters, 0))
+                    FROM activities WHERE date BETWEEN ? AND ?
+                      AND NOT (source='strava' AND EXISTS (SELECT 1 FROM activities g WHERE g.date = activities.date
+                               AND g.source='garmin' AND g.strava_id = CAST(SUBSTR(activities.id, 8) AS TEXT)))""", (s, e))
+    if a and a[0][0]:
+        top = _q(conn, """SELECT activity_type, COUNT(*) n FROM activities WHERE date BETWEEN ? AND ? AND source != 'strava'
+                          GROUP BY activity_type ORDER BY n DESC LIMIT 3""", (s, e))
+        out["sport"] = {"activities": a[0][0], "hours": round((a[0][1] or 0) / 3600), "km": round((a[0][2] or 0) / 1000),
+                        "top": [{"type": r[0], "count": r[1]} for r in top]}
+
+    f = _q(conn, "SELECT COUNT(*) FROM flights WHERE date BETWEEN ? AND ? AND COALESCE(is_sim, 0) = 0", (s, e))
+    p = _q(conn, "SELECT COUNT(*) FROM passenger_flights WHERE date BETWEEN ? AND ?", (s, e))
+    flown = (f[0][0] if f else 0), (p[0][0] if p else 0)
+    if any(flown):
+        out["flights"] = {"flown": flown[0], "passenger": flown[1]}
+
+    r = _q(conn, "SELECT COUNT(*) FROM restaurants WHERE date_visited BETWEEN ? AND ?", (s, e))
+    if r and r[0][0]:
+        out["restaurants"] = r[0][0]
+    b = _q(conn, "SELECT title, author FROM books WHERE date_finished BETWEEN ? AND ? ORDER BY date_finished", (s, e))
+    if b:
+        out["books"] = [{"title": x["title"], "author": x["author"]} for x in b]
+    return out

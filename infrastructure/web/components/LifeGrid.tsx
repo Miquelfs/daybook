@@ -164,11 +164,15 @@ export interface LifeGridProps {
   /** the week tapped (row:col) — outlined */
   selected?: string | null;
   onSelect?: (cell: LifeWeekCell) => void;
+  /** the year (row) tapped from its age / calendar-year gutter */
+  selectedYear?: number | null;
+  onSelectYear?: (age: number) => void;
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function LifeGrid({ data, visibleCategories, eventsOnly, highlight, selected, onSelect }: LifeGridProps) {
+export function LifeGrid({ data, visibleCategories, eventsOnly, highlight, selected, onSelect,
+                           selectedYear, onSelectYear }: LifeGridProps) {
   const router  = useRouter();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
@@ -210,13 +214,28 @@ export function LifeGrid({ data, visibleCategories, eventsOnly, highlight, selec
         style={{ width: "100%", height: "auto", maxHeight: wide ? "calc(100dvh - 200px)" : undefined, minHeight: wide ? 360 : undefined }}
         onMouseLeave={() => setTooltip(null)}
       >
+        {/* Row gutters: tap an age or a year to open that year */}
+        {onSelectYear && Array.from({ length: rows }, (_, r) => (
+          <g key={`gut${r}`} className="cursor-pointer" onClick={() => { setTooltip(null); onSelectYear(r); }}>
+            <title>{`Age ${r} · ${birthYear + r}–${birthYear + r + 1}`}</title>
+            <rect x={blockX(g, r)} y={cellY(g, r) - GAP / 2} width={LABEL_W - 2} height={CELL_H + GAP}
+              fill={selectedYear === r ? "#F59E0B" : "transparent"} opacity={selectedYear === r ? 0.2 : 1} rx={2} />
+            <rect x={blockX(g, r) + g.blockW - YEAR_W + 1} y={cellY(g, r) - GAP / 2} width={YEAR_W - 1} height={CELL_H + GAP}
+              fill={selectedYear === r ? "#F59E0B" : "transparent"} opacity={selectedYear === r ? 0.2 : 1} rx={2} />
+            {selectedYear === r && r % 10 !== 0 && (
+              <text x={blockX(g, r) + LABEL_W - 4} y={cellY(g, r) + CELL_H / 2 + 2.5}
+                textAnchor="end" fontSize={7} fill="#F59E0B">{r}</text>
+            )}
+          </g>
+        ))}
+
         {/* Ages (left) and calendar years (right) every 10 years */}
         {labelRows.map((d) => (
           <g key={d}>
             <text x={blockX(g, d) + LABEL_W - 4} y={cellY(g, d) + CELL_H / 2 + 2.5}
-              textAnchor="end" fontSize={7} fill="#71717A">{d}</text>
+              textAnchor="end" fontSize={7} fill={selectedYear === d ? "#F59E0B" : "#71717A"} style={{ pointerEvents: "none" }}>{d}</text>
             <text x={blockX(g, d) + g.blockW - YEAR_W + 4} y={cellY(g, d) + CELL_H / 2 + 2.5}
-              textAnchor="start" fontSize={6} fill="#52525B">{birthYear + d}</text>
+              textAnchor="start" fontSize={6} fill="#52525B" style={{ pointerEvents: "none" }}>{birthYear + d}</text>
           </g>
         ))}
 

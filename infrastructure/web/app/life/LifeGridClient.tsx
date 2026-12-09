@@ -7,6 +7,7 @@ import { Plus, CalendarPlus, Pencil, Trash2 } from "lucide-react";
 import { LifeGrid, LifeLegend, colorHex } from "@/components/LifeGrid";
 import { AddPeriodSheet } from "@/components/life/AddPeriodSheet";
 import { AddEventSheet } from "@/components/life/AddEventSheet";
+import { YearPanel } from "@/components/life/YearPanel";
 import { api, type LifeGridResponse, type LifePeriod, type LifeEvent, type LifeWeekCell } from "@/lib/api";
 
 const EVENT_TYPE_COLORS: Record<string, string> = {
@@ -38,6 +39,7 @@ export function LifeGridClient({ grid, periods, events }: Props) {
   // Highlight: the periods of one name (all its stints) or one period — every other week dims
   const [focus, setFocus] = useState<{ label: string; ids: number[] } | null>(null);
   const [week, setWeek]   = useState<LifeWeekCell | null>(null);
+  const [year, setYear]   = useState<number | null>(null);
   const focusIds = useMemo(() => (focus ? new Set(focus.ids) : null), [focus]);
 
   function focusLabel(label: string, ids: number[]) {
@@ -217,8 +219,26 @@ export function LifeGridClient({ grid, periods, events }: Props) {
           highlight={focusIds}
           selected={week ? `${week.row}:${week.col}` : null}
           onSelect={(c) => setWeek((w) => (w && w.row === c.row && w.col === c.col ? null : c))}
+          selectedYear={year}
+          onSelectYear={(a) => { setWeek(null); setYear((y) => (y === a ? null : a)); }}
         />
       </div>
+      {!week && year === null && (
+        <p className="text-[10px] text-[#52525B] mt-1 text-center">Tap a week for its details · tap an age or a year for that year</p>
+      )}
+
+      {/* The year you tapped (an age or calendar year in the gutters) */}
+      {year !== null && (
+        <YearPanel
+          age={year}
+          cells={grid.cells}
+          maxAge={grid.cells.reduce((m, c) => Math.max(m, c.row), 0)}
+          focusLabel={focus?.label ?? null}
+          onFocus={(p) => focusLabel(p.label, periods.filter((q) => q.label === p.label && q.category === p.category).map((q) => q.id))}
+          onAge={setYear}
+          onClose={() => setYear(null)}
+        />
+      )}
 
       {/* The week you tapped */}
       {week && (
@@ -229,6 +249,9 @@ export function LifeGridClient({ grid, periods, events }: Props) {
               <p className="text-xs text-[#71717A]">{week.week_start} → {week.week_end}{week.is_current ? " · this week" : ""}</p>
             </div>
             <div className="flex items-center gap-3">
+              <button onClick={() => { setYear(week.row); setWeek(null); }} className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA]">
+                Age {week.row} →
+              </button>
               {(week.is_past || week.is_current) && (
                 <Link href={`/day/${week.week_start}`} className="text-xs text-[#F59E0B] hover:text-[#D97706]">Open the week →</Link>
               )}

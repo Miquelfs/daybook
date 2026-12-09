@@ -751,6 +751,21 @@ export type LifeWeekCell = {
   events: LifeEvent[];
 };
 
+/** One grid row — birthday to birthday — in numbers (GET /life/year/{age}). */
+export type LifeYear = {
+  age: number;
+  start: string;
+  end: string;
+  state: "past" | "now" | "ahead";
+  mood?: { days: number; avg: number; energy: number | null };
+  trips?: { count: number; nights: number; countries: string[];
+            list: { start: string; end: string; name: string | null; nights: number }[] };
+  sport?: { activities: number; hours: number; km: number; top: { type: string; count: number }[] };
+  flights?: { flown: number; passenger: number };
+  restaurants?: number;
+  books?: { title: string; author: string | null }[];
+};
+
 export type LifeGridResponse = {
   birthdate: string;
   today: string;
@@ -1422,6 +1437,7 @@ export const api = {
 
   lifeProfile: () => get<LifeProfile>("/life/profile"),
   lifeGrid: () => get<LifeGridResponse>("/life/grid"),
+  lifeYear: (age: number) => get<LifeYear>(`/life/year/${age}`),
   lifePeriods: () => get<LifePeriod[]>("/life/periods"),
   lifeEvents: () => get<LifeEvent[]>("/life/events"),
   lifeEventsOnThisDay: (date: string) => get<LifeEvent[]>(`/life/events/on-this-day?date=${date}`),

@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from tests.helpers import ROOT
 
 try:
-    from infrastructure.api.routers.life import LIFE_YEARS, get_grid
+    from infrastructure.api.routers.life import LIFE_YEARS, get_grid, get_year
 except ImportError:                       # FastAPI not installed (Mac) — router tests skip
     get_grid = None
 
@@ -37,6 +37,22 @@ class GridTest(unittest.TestCase):
         self.assertEqual([p.label for p in cells[i - 1].periods], ["Palma"])      # was black
         self.assertEqual([p.label for p in cells[i].periods], ["Palma"])
         self.assertEqual(cells[i + 1].periods, [])                                  # the future stays open
+
+
+    def test_a_year_in_numbers(self):
+        c = self.c
+        c.execute("INSERT INTO days (date, mood, energy) VALUES ('2024-05-01', 8, 6), ('2024-05-02', 6, 7), "
+                  "('2025-04-01', 2, 2)")
+        c.execute("INSERT INTO trips (start_date, end_date, return_date, countries_json, auto_name) "
+                  "VALUES ('2024-06-10', '2024-06-14', '2024-06-15', '[\"Portugal\"]', 'Portugal · 5 days')")
+        c.execute("INSERT INTO activities (id, date, source, activity_type, duration_seconds, distance_meters, raw_payload) "
+                  "VALUES ('garmin_1', '2024-07-01', 'garmin', 'cycling', 7200, 60000, '{}')")
+        y = get_year(27, c)                       # 11 Mar 2024 → 10 Mar 2025
+        self.assertEqual((y["start"], y["end"], y["state"]), ("2024-03-11", "2025-03-10", "past"))
+        self.assertEqual(y["mood"], {"days": 2, "avg": 7.0, "energy": 6.5})
+        self.assertEqual((y["trips"]["count"], y["trips"]["nights"], y["trips"]["countries"]), (1, 5, ["Portugal"]))
+        self.assertEqual((y["sport"]["activities"], y["sport"]["hours"], y["sport"]["km"]), (1, 2, 60))
+        self.assertEqual(get_year(60, c)["state"], "ahead")
 
 
 if __name__ == "__main__":
