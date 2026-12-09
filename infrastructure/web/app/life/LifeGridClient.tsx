@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, CalendarPlus, Pencil, Trash2 } from "lucide-react";
 import { LifeGrid, LifeLegend, colorHex } from "@/components/LifeGrid";
 import { AddPeriodSheet } from "@/components/life/AddPeriodSheet";
 import { AddEventSheet } from "@/components/life/AddEventSheet";
-import { api, type LifeGridResponse, type LifePeriod, type LifeEvent } from "@/lib/api";
+import { api, type LifeGridResponse, type LifePeriod, type LifeEvent, type LifeWeekCell } from "@/lib/api";
 
 const EVENT_TYPE_COLORS: Record<string, string> = {
   career:       "#60a5fa", // blue
@@ -33,6 +34,19 @@ export function LifeGridClient({ grid, periods, events }: Props) {
   const [fabOpen, setFabOpen]                 = useState(false);
   const [showArchive, setShowArchive]         = useState(false);
   const [mergeByLabel, setMergeByLabel]       = useState(false);
+
+  // Highlight: the periods of one name (all its stints) or one period — every other week dims
+  const [focus, setFocus] = useState<{ label: string; ids: number[] } | null>(null);
+  const [week, setWeek]   = useState<LifeWeekCell | null>(null);
+  const focusIds = useMemo(() => (focus ? new Set(focus.ids) : null), [focus]);
+
+  function focusLabel(label: string, ids: number[]) {
+    setFocus((f) => (f && f.label === label && f.ids.join() === ids.join() ? null : { label, ids }));
+  }
+  function focusAndShow(label: string, ids: number[]) {
+    focusLabel(label, ids);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   // Category filter: empty set = all visible
   const [visibleCategories, setVisibleCategories] = useState<Set<string>>(new Set());
@@ -138,6 +152,33 @@ export function LifeGridClient({ grid, periods, events }: Props) {
     );
   });
 
+  // One chip per period name (all stints together), in the order they began
+  const labelChips = (() => {
+    const groups = new Map<string, LifePeriod[]>();
+    periods
+      .filter((p) => visibleCategories.size === 0 || visibleCategories.has(p.category))
+      .forEach((p) => {
+        const k = `${p.category}\u0000${p.label}`;
+        groups.set(k, [...(groups.get(k) ?? []), p]);
+      });
+    return [...groups.values()]
+      .map((list) => ({ label: list[0].label, ids: list.map((p) => p.id), color: list[0].color,
+                        start: list.reduce((m, p) => (p.start_date < m ? p.start_date : m), list[0].start_date) }))
+      .sort((a, b) => a.start.localeCompare(b.start));
+  })();
+
+  const focusSummary = (() => {
+    if (!focus) return null;
+    const list = periods.filter((p) => focus.ids.includes(p.id));
+    if (list.length === 0) return null;
+    const c = combinedStats(list);
+    const days = list.reduce((sum, p) => {
+      const end = p.end_date ? new Date(p.end_date).getTime() : new Date(todayStr).getTime();
+      return sum + (end - new Date(p.start_date).getTime()) / 86400000;
+    }, 0);
+    return { ...c, weeks: Math.round(days / 7), years: Math.round((days / 365.25) * 10) / 10 };
+  })();
+
   // Events sorted by date descending (most recent first)
   const sortedEvents = [...events].sort((a, b) => b.event_date.localeCompare(a.event_date));
 
@@ -150,12 +191,82 @@ export function LifeGridClient({ grid, periods, events }: Props) {
         <span><span className="text-[#A1A1AA] font-medium">{weeksRemaining.toLocaleString()}</span> weeks ahead</span>
       </div>
 
-      {/* Grid */}
-      <LifeGrid
-        data={grid}
-        visibleCategories={visibleCategories}
-        eventsOnly={eventsOnly}
-      />
+      {/* The highlighted period, in one line */}
+      <div className="min-h-[28px] mb-2">
+        {focus && focusSummary && (
+          <div className="flex items-center gap-2 text-xs text-[#71717A]">
+            <span className="inline-block h-2.5 w-2.5 rounded-sm flex-shrink-0" style={{ background: colorHex(focusSummary.color) }} />
+            <span className="text-sm font-medium text-[#FAFAFA] truncate">{focus.label}</span>
+            <span className="truncate">
+              {focusSummary.earliest.slice(0, 7)} → {focusSummary.latest ? focusSummary.latest.slice(0, 7) : "now"}
+              {" · "}{focusSummary.years} yr · {focusSummary.weeks.toLocaleString()} weeks
+              {focusSummary.stints > 1 && ` · ${focusSummary.stints} stints`}
+              {" · "}{focusSummary.pctLived}% of your life so far
+            </span>
+            <button onClick={() => setFocus(null)} className="ml-auto text-[#52525B] hover:text-[#A1A1AA] px-1" title="Clear">×</button>
+          </div>
+        )}
+      </div>
+
+      {/* Grid — wider than the page column so the two halves get room */}
+      <div className="relative left-1/2 -translate-x-1/2 w-[min(1280px,calc(100vw-3rem))]">
+        <LifeGrid
+          data={grid}
+          visibleCategories={visibleCategories}
+          eventsOnly={eventsOnly}
+          highlight={focusIds}
+          selected={week ? `${week.row}:${week.col}` : null}
+          onSelect={(c) => setWeek((w) => (w && w.row === c.row && w.col === c.col ? null : c))}
+        />
+      </div>
+
+      {/* The week you tapped */}
+      {week && (
+        <div className="mt-3 rounded-2xl border border-[#27272A] bg-[#0D0D0F] p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-[#FAFAFA]">Age {week.row} · week {week.col}</p>
+              <p className="text-xs text-[#71717A]">{week.week_start} → {week.week_end}{week.is_current ? " · this week" : ""}</p>
+            </div>
+            <div className="flex items-center gap-3">
+              {(week.is_past || week.is_current) && (
+                <Link href={`/day/${week.week_start}`} className="text-xs text-[#F59E0B] hover:text-[#D97706]">Open the week →</Link>
+              )}
+              <button onClick={() => setWeek(null)} className="text-[#52525B] hover:text-[#A1A1AA]" title="Close">×</button>
+            </div>
+          </div>
+          {week.periods.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mt-3">
+              {week.periods.map((p) => {
+                const ids = periods.filter((q) => q.label === p.label && q.category === p.category).map((q) => q.id);
+                const on = focus?.label === p.label;
+                return (
+                  <button key={p.id} onClick={() => focusLabel(p.label, ids)}
+                    className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${on ? "border-[#F59E0B]/60 text-[#F59E0B]" : "border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA]"}`}>
+                    <span className="inline-block h-2 w-2 rounded-sm" style={{ background: colorHex(p.color) }} />
+                    {p.label}
+                    <span className="text-[#52525B]">{p.category}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {week.events.length > 0 && (
+            <div className="flex flex-col gap-1 mt-3">
+              {week.events.map((ev) => (
+                <Link key={ev.id} href={`/day/${ev.event_date}`} className="flex items-center gap-2 text-sm text-[#A1A1AA] hover:text-[#FAFAFA]">
+                  <span className="inline-block h-2 w-2 rounded-full" style={{ background: EVENT_TYPE_COLORS[ev.type] ?? "#FAFAFA" }} />
+                  {ev.label}
+                  <span className="text-xs text-[#52525B]">{ev.event_date}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+          {week.periods.length === 0 && week.events.length === 0 && (
+            <p className="text-xs text-[#52525B] mt-2">Nothing marked this week.</p>
+          )}
+        </div>
+      )}
 
       {/* Legend / filter pills */}
       <LifeLegend
@@ -165,6 +276,27 @@ export function LifeGridClient({ grid, periods, events }: Props) {
         onToggleCategory={toggleCategory}
         onToggleEventsOnly={() => setEventsOnly((v) => !v)}
       />
+
+      {/* Every period — tap to highlight it on the grid */}
+      {labelChips.length > 0 && (
+        <div className="mt-4">
+          <p className="text-[10px] uppercase tracking-widest text-[#52525B] mb-2">Periods · tap to highlight</p>
+          <div className="flex flex-wrap gap-1.5">
+            {labelChips.map((c) => {
+              const on = focus?.label === c.label && focus.ids.join() === c.ids.join();
+              return (
+                <button key={c.ids.join()} onClick={() => focusLabel(c.label, c.ids)}
+                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                    on ? "border-[#F59E0B]/60 text-[#F59E0B] bg-[#F59E0B]/10" : "border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA]"}`}>
+                  <span className="inline-block h-2 w-2 rounded-sm" style={{ background: colorHex(c.color) }} />
+                  {c.label}
+                  {c.ids.length > 1 && <span className="text-[#52525B]">×{c.ids.length}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Key */}
       <div className="mt-3 flex flex-wrap gap-4 text-xs text-[#3F3F46]">
@@ -220,7 +352,8 @@ export function LifeGridClient({ grid, periods, events }: Props) {
                     {labelGroupsByCategory[cat].map(([label, list]) => {
                       const { pctLife, pctLived, ongoing, stints, earliest, latest, color } = combinedStats(list);
                       return (
-                        <div key={label} className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-[#18181B] bg-[#0D0D0F]">
+                        <div key={label} onClick={() => focusAndShow(label, list.map((p) => p.id))}
+                          className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-[#0D0D0F] cursor-pointer ${focus?.label === label ? "border-[#F59E0B]/50" : "border-[#18181B] hover:border-[#27272A]"}`}>
                           <span className="inline-block h-3 w-3 rounded-sm flex-shrink-0" style={{ background: colorHex(color) }} />
                           <div className="flex-1 min-w-0">
                             <p className="text-sm text-[#A1A1AA] truncate">
@@ -254,7 +387,8 @@ export function LifeGridClient({ grid, periods, events }: Props) {
                       return (
                       <div
                         key={p.id}
-                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-[#18181B] bg-[#0D0D0F]"
+                        onClick={() => focusAndShow(p.label, [p.id])}
+                        className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border bg-[#0D0D0F] cursor-pointer ${focus?.ids.length === 1 && focus.ids[0] === p.id ? "border-[#F59E0B]/50" : "border-[#18181B] hover:border-[#27272A]"}`}
                       >
                         <span
                           className="inline-block h-3 w-3 rounded-sm flex-shrink-0"
@@ -273,14 +407,15 @@ export function LifeGridClient({ grid, periods, events }: Props) {
                           </p>
                         </div>
                         <button
-                          onClick={() => { setEditingPeriod(p); setPeriodSheetOpen(true); }}
+                          onClick={(e) => { e.stopPropagation(); setEditingPeriod(p); setPeriodSheetOpen(true); }}
                           className="text-[#3F3F46] hover:text-[#A1A1AA] transition-colors p-1"
                           title="Edit"
                         >
                           <Pencil size={13} />
                         </button>
                         <button
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
                             if (confirm(`Delete "${p.label}"?`)) deletePeriod(p.id);
                           }}
                           className="text-[#3F3F46] hover:text-red-500 transition-colors p-1"

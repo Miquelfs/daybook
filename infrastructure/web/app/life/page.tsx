@@ -16,7 +16,7 @@ export default async function LifePage() {
   const events  = eventsResult.status === "fulfilled" ? eventsResult.value : [];
 
   return (
-    <main className="w-full px-4 pb-20 pt-6 flex flex-col items-center">
+    <main className="w-full px-4 pb-20 pt-6 flex flex-col items-center overflow-x-clip">
       <div className="w-full max-w-[720px]">
         <div className="mb-6">
           <h1 className="text-xl font-semibold text-[#FAFAFA]">Life in Weeks</h1>
