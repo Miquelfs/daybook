@@ -6,6 +6,7 @@ and geocoded via geocode_places.py (4,058 place names, visits 2014 → present).
 All functions return plain dicts suitable for JSON serialisation.
 """
 
+import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -372,10 +373,17 @@ def tracks_for_date(date: str) -> list[dict]:
 
     homes = _home_places()
 
-    def home_label(lat: float, lng: float) -> str | None:
+    def home_of(pts: list[dict]) -> tuple[str, float, float] | None:
+        """The home this segment is AT: its middle point (where its name was geocoded) inside the
+        radius, or most of its points. Starting at home and driving off isn't being at home — old
+        2-hour Timeline blocks read 'Casa …' 18 km away when only their first point was checked."""
+        if not pts:
+            return None
+        mid = pts[len(pts) // 2]
         for label, hlat, hlng, hrad_km in homes:
-            if _haversine_km(lat, lng, hlat, hlng) <= hrad_km:
-                return label
+            inside = sum(_haversine_km(p["lat"], p["lng"], hlat, hlng) <= hrad_km for p in pts)
+            if _haversine_km(mid["lat"], mid["lng"], hlat, hlng) <= hrad_km or inside * 2 > len(pts):
+                return label, hlat, hlng
         return None
 
     visits = [dict(r) for r in visit_rows]
@@ -398,9 +406,12 @@ def tracks_for_date(date: str) -> list[dict]:
         enrich = best_label(r["segment_start"], r["segment_end"])
         place_name = enrich.get("place_name") or r["geocode_name"]
         semantic_type = enrich.get("semantic_type")
-        hl = home_label(pts[0]["lat"], pts[0]["lng"]) if pts else None
+        # where the name belongs on the map: the middle point (what the geocoder named), or the home
+        anchor = [pts[len(pts) // 2]["lng"], pts[len(pts) // 2]["lat"]] if pts else None
+        hl = home_of(pts)
         if hl:
-            place_name, semantic_type = hl, "Home"
+            place_name, semantic_type = hl[0], "Home"
+            anchor = [hl[2], hl[1]]
         passing = bool(r["passing"]) if "passing" in r.keys() else False
         if passing:                                   # driven past, not a place (passing.py)
             place_name, semantic_type = None, None
@@ -414,6 +425,7 @@ def tracks_for_date(date: str) -> list[dict]:
             "activity_type": best_activity(r["segment_start"], r["segment_end"]),
             "motion": best_motion(r["segment_start"], r["segment_end"]),
             "passing": passing,
+            "anchor": anchor,
             "coordinates": [[p["lng"], p["lat"]] for p in pts],
         })
     return result
@@ -442,3 +454,43 @@ def on_this_day_locations(month_day: str) -> list[dict]:
     ).fetchall()
     con.close()
     return [dict(r) for r in rows]
+
+
+def slept_at(dates: list[str]) -> dict[str, dict]:
+    """date → {"place", "city", "home"}: where the night was spent — the day's last fix (the last
+    stop's last point, else the last visit), named after the home it falls in ("Casa Mallorca"),
+    else its city. Passing pings (driven past) don't count. Dates with no GPS are left out."""
+    if not dates:
+        return {}
+    homes = _home_places()
+    out: dict[str, dict] = {}
+    con = _conn()
+    try:
+        has_passing = any(c["name"] == "passing" for c in con.execute("PRAGMA table_info(tracks)"))
+        not_passing = "AND COALESCE(passing, 0) = 0" if has_passing else ""
+        for d in dates:
+            fix = None
+            r = con.execute(f"""SELECT points_json, geocode_city, geocode_country FROM tracks
+                                WHERE date = ? {not_passing} ORDER BY segment_end DESC LIMIT 1""", (d,)).fetchone()
+            if r:
+                pts = json.loads(r["points_json"] or "[]")
+                if pts:
+                    fix = (pts[-1]["lat"], pts[-1]["lng"], r["geocode_city"], r["geocode_country"])
+            if fix is None:
+                v = con.execute("""SELECT v.lat, v.lng, p.city, p.country FROM visits v
+                                   LEFT JOIN place_names p ON p.place_id = v.place_id
+                                   WHERE v.date = ? AND v.lat IS NOT NULL AND v.lat != 0
+                                   ORDER BY COALESCE(v.end_time, v.start_time) DESC LIMIT 1""", (d,)).fetchone()
+                if v:
+                    fix = (v["lat"], v["lng"], v["city"], v["country"])
+            if fix is None:
+                continue
+            lat, lng, city, country = fix
+            home = next((label for label, hlat, hlng, hrad in homes
+                         if _haversine_km(lat, lng, hlat, hlng) <= max(hrad, 0.3)), None)   # night drift
+            city = _norm_city(city)
+            if home or city:
+                out[d] = {"place": home or city, "city": city, "country": country, "home": bool(home)}
+    finally:
+        con.close()
+    return out

@@ -452,7 +452,9 @@ export const LocationMap = forwardRef<LocationMapHandle, Props>(function Locatio
         const name  = props.place_name ?? props.city ?? null;
 
         let latlng: [number, number];
-        if (feature.geometry.type === "Point") {
+        if (name && props.anchor) {               // the point the name describes, not where the segment ended
+          latlng = [props.anchor[1], props.anchor[0]];
+        } else if (feature.geometry.type === "Point") {
           const [lng, lat] = feature.geometry.coordinates as [number, number];
           latlng = [lat, lng];
         } else {

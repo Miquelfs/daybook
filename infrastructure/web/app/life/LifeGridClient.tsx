@@ -84,7 +84,7 @@ export function LifeGridClient({ grid, periods, events }: Props) {
   const todayStr  = grid.today;
   const lifeEndStr = (() => {
     const bd = new Date(grid.birthdate);
-    bd.setFullYear(bd.getFullYear() + 90);
+    bd.setFullYear(bd.getFullYear() + 100);
     return bd.toISOString().slice(0, 10);
   })();
   const totalLifeDays = (new Date(lifeEndStr).getTime() - new Date(grid.birthdate).getTime()) / 86400000;
@@ -231,7 +231,7 @@ export function LifeGridClient({ grid, periods, events }: Props) {
                               {earliest} → {latest ?? "ongoing"}
                             </p>
                             <p className="text-xs text-[#52525B] mt-0.5">
-                              <span className="text-[#71717A]">{pctLife}%</span> of 90yr life
+                              <span className="text-[#71717A]">{pctLife}%</span> of 100yr life
                               <span className="mx-1.5 text-[#27272A]">·</span>
                               <span className="text-[#71717A]">{pctLived}%</span> of life so far
                               {ongoing && <span className="text-[#3F3F46]"> · ongoing</span>}
@@ -266,7 +266,7 @@ export function LifeGridClient({ grid, periods, events }: Props) {
                             {p.start_date} → {p.end_date ?? "ongoing"}
                           </p>
                           <p className="text-xs text-[#52525B] mt-0.5">
-                            <span className="text-[#71717A]">{pctLife}%</span> of 90yr life
+                            <span className="text-[#71717A]">{pctLife}%</span> of 100yr life
                             <span className="mx-1.5 text-[#27272A]">·</span>
                             <span className="text-[#71717A]">{pctLived}%</span> of life so far
                             {ongoing && <span className="text-[#3F3F46]"> · ongoing</span>}

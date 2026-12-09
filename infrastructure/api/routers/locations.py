@@ -195,6 +195,7 @@ def get_tracks(date_str: str):
             "activity_type": seg["activity_type"],
             "motion": seg["motion"],
             "passing": seg.get("passing", False),
+            "anchor": seg.get("anchor"),
         }
         if len(coords) >= 2:
             geometry = {"type": "LineString", "coordinates": coords}
@@ -275,6 +276,7 @@ def get_tracks_range(start: str, end: str):
                 "activity_type": seg["activity_type"],
                 "motion": seg["motion"],
                 "passing": seg.get("passing", False),
+                "anchor": seg.get("anchor"),
             }
             geometry = (
                 {"type": "LineString", "coordinates": coords}

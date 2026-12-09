@@ -106,6 +106,13 @@ def on_this_day(date_str: str, conn: Annotated[sqlite3.Connection, Depends(get_d
     )
     by_date = {r["date"]: dict(r) for r in rows}
 
+    # where you slept, for the days you weren't on a trip (homes over the years read as e.g. "Casa Mallorca")
+    try:
+        from domains.locations.locations_query import slept_at
+        slept = slept_at([d for d in all_dates if d not in trip_city_by_date])
+    except Exception:                                          # noqa: BLE001 — no locations.db
+        slept = {}
+
     years = []
     for d in all_dates:
         base = by_date.get(d, {"date": d, "energy": None, "mood": None, "stress": None,
@@ -116,6 +123,7 @@ def on_this_day(date_str: str, conn: Annotated[sqlite3.Connection, Depends(get_d
             "restaurants": restaurants_by_date.get(d, []),
             "books": books_by_date.get(d, []),
             "trip_city": trip_city_by_date.get(d),
+            "slept": slept.get(d),
         })
 
     return {

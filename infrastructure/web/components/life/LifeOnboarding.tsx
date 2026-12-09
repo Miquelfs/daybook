@@ -252,7 +252,7 @@ export function LifeOnboarding() {
         <p className="text-xs text-[#F59E0B] uppercase tracking-widest mb-1">Step 1 of 2</p>
         <h2 className="text-xl font-semibold text-[#FAFAFA]">When were you born?</h2>
         <p className="text-sm text-[#52525B] mt-1">
-          This anchors the 90×52 grid. Each row is one year of your life, starting on your birthday.
+          This anchors the 100×52 grid. Each row is one year of your life, starting on your birthday.
         </p>
       </div>
 

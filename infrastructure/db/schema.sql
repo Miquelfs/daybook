@@ -378,7 +378,7 @@ CREATE INDEX IF NOT EXISTS idx_restaurants_cuisine ON restaurants(cuisine);
 -- Upsert: INSERT OR REPLACE INTO user_profile (id, birthdate, ...) VALUES (1, ...).
 CREATE TABLE IF NOT EXISTS user_profile (
     id            INTEGER PRIMARY KEY CHECK (id = 1),
-    birthdate     TEXT NOT NULL,    -- YYYY-MM-DD; anchors the 90×52 grid
+    birthdate     TEXT NOT NULL,    -- YYYY-MM-DD; anchors the 100×52 grid
     display_name  TEXT,
     created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))

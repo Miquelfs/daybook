@@ -12,6 +12,8 @@ export type OnThisDayYear = {
   mood_note: string | null;
   notes: string | null;
   trip_city: string | null;
+  /** where the night was spent, on days that weren't part of a trip */
+  slept?: { place: string; city: string | null; country: string | null; home: boolean } | null;
   restaurants: { name: string; city: string | null; cuisine: string | null; rating_mf: number | null }[];
   books: { title: string; author: string; rating: number | null }[];
   events: LifeEvent[];
@@ -66,7 +68,9 @@ export function OnThisDay({ entries, todayDate }: { entries: OnThisDayYear[]; to
               }`}
             >
               {e.mood != null && <span className="leading-none">{moodEmoji(e.mood)}</span>}
-              {e.trip_city && <span className="leading-none" title={e.trip_city}>🧳</span>}
+              {e.trip_city
+                ? <span className="leading-none" title={e.trip_city}>🧳</span>
+                : e.slept && <span className="leading-none" title={`Slept in ${e.slept.place}`}>{e.slept.home ? "🏠" : "📍"}</span>}
               {e.events.length > 0 && (
                 <span
                   className="inline-block h-1.5 w-1.5 rounded-full ring-1 ring-black/20"
@@ -97,9 +101,15 @@ export function OnThisDay({ entries, todayDate }: { entries: OnThisDayYear[]; to
           )}
         </Link>
 
-        {y.trip_city && (
+        {y.trip_city ? (
           <span className="inline-flex items-center gap-1 bg-sky-500/10 text-sky-400 text-xs font-medium rounded-full px-2.5 py-1 mb-2">
             🧳 {y.trip_city}
+          </span>
+        ) : y.slept && (
+          <span className="inline-flex items-center gap-1 bg-[#18181B] text-[#A1A1AA] text-xs font-medium rounded-full px-2.5 py-1 mb-2"
+                title="Where you slept that night">
+            {y.slept.home ? "🏠" : "📍"} {y.slept.place}
+            {y.slept.home && y.slept.city && <span className="text-[#52525B]">· {y.slept.city}</span>}
           </span>
         )}
 

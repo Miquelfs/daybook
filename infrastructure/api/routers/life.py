@@ -121,6 +121,9 @@ def _auto_cap_overlaps(
     return capped
 
 
+LIFE_YEARS = 100          # the grid: 100 rows of 52 weeks
+
+
 def _week_start_for_age(birthdate: date_cls, age_years: int, week_col: int) -> date_cls:
     """Return the start date of (row=age_years, col=week_col) in the birthday-anchored grid."""
     year_start = date_cls(birthdate.year + age_years, birthdate.month, birthdate.day)
@@ -372,7 +375,7 @@ def upload_event_photo(event_id: int, file: UploadFile, conn: DB):
 @router.get("/grid", response_model=GridResponse)
 def get_grid(conn: DB):
     """
-    Return the full 90×52 grid in a single pass.
+    Return the full LIFE_YEARS×52 grid in a single pass.
 
     Algorithm:
     1. Fetch profile (need birthdate).
@@ -381,7 +384,7 @@ def get_grid(conn: DB):
     4. Build a period lookup: for each period, iterate the weeks it spans and
        assign it to the correct (row, col, layer) slot.
     5. Build an event lookup: map each event to its (row, col).
-    6. Emit all 4680 cells (90 years × 52 weeks).
+    6. Emit all 5200 cells (100 years × 52 weeks).
     """
     profile = conn.execute("SELECT * FROM user_profile WHERE id = 1").fetchone()
     if profile is None:
@@ -402,22 +405,23 @@ def get_grid(conn: DB):
     ).fetchall()
     events = [_row_to_event(r) for r in event_rows]
 
-    # Ongoing periods cap at current_week_start - 1 week (never bleed into current week).
-    current_week_cap = today - timedelta(days=today.weekday() + 7)
+    # Ongoing periods run to today: the weeks up to now keep their colour (capping them a week back
+    # left last week's cell black — the grid's weeks start on your birthday's weekday, not Mondays).
+    current_week_cap = today
 
     # Build period lookup: (row, col) -> list[PeriodOut]
     #
     # Instead of stepping week-by-week (which can skip cells when p_end lands
     # between two cursor steps), iterate every (age_year, week_col) cell and
     # test whether the period overlaps the cell's [week_start, week_end] window.
-    # This is O(periods × 90 × 52) ≈ 4 680 × n_periods — fast enough for <200 periods.
+    # This is O(periods × 100 × 52) ≈ 5 200 × n_periods — fast enough for <200 periods.
     period_map: dict[tuple[int, int], list[PeriodOut]] = {}
     for p in periods:
         p_start = date_cls.fromisoformat(p.start_date)
         p_end   = date_cls.fromisoformat(p.end_date) if p.end_date else current_week_cap
 
         seen_cells: set[tuple[int, int]] = set()
-        for age_years in range(90):
+        for age_years in range(LIFE_YEARS):
             year_start = date_cls(birthdate.year + age_years, birthdate.month, birthdate.day)
             year_end   = date_cls(birthdate.year + age_years + 1, birthdate.month, birthdate.day) - timedelta(days=1)
 
@@ -441,7 +445,7 @@ def get_grid(conn: DB):
     for e in events:
         ev_date = date_cls.fromisoformat(e.event_date)
         age_years = (ev_date - birthdate).days // 365
-        if age_years < 0 or age_years > 89:
+        if age_years < 0 or age_years >= LIFE_YEARS:
             continue
         year_start = date_cls(birthdate.year + age_years, birthdate.month, birthdate.day)
         days_into_year = (ev_date - year_start).days
@@ -451,7 +455,7 @@ def get_grid(conn: DB):
 
     # Emit all cells
     cells: list[WeekCell] = []
-    for age_years in range(90):
+    for age_years in range(LIFE_YEARS):
         year_start = date_cls(birthdate.year + age_years, birthdate.month, birthdate.day)
         for week_col in range(1, 53):
             week_start = year_start + timedelta(weeks=week_col - 1)
