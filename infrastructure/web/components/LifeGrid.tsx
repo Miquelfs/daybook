@@ -1,13 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useRef } from "react";
+import { useState, useRef } from "react";
 import { type LifeWeekCell, type LifeGridResponse, type LifePeriod } from "@/lib/api";
 
 // ── Grid geometry ─────────────────────────────────────────────────────────────
-// One square per week, one row per year. Wide screens split the century into two halves
-// side by side (0–49 | 50–99) so all of it fits one screen with bigger squares; narrow ones
-// keep a single column. A small gap every 10 years, ages on the left, calendar years on the right.
+// One square per week, one row per year, one column. A small gap every 10 years, ages on the
+// left, calendar years on the right (both tappable: that year's panel).
 const CELL_W  = 11;
 const CELL_H  = 11;
 const GAP     = 1;
@@ -17,7 +16,6 @@ const YEAR_W  = 26;
 const HEADER_H = 18;
 const DECADE_GAP = 4;
 const BLOCK_GAP  = 14;
-const SPLIT_FROM_PX = 860;      // container width where two halves start to beat one tall column
 
 type Geo = { blockRows: number; halves: number; blockW: number; W: number; H: number };
 
@@ -176,19 +174,10 @@ export function LifeGrid({ data, visibleCategories, eventsOnly, highlight, selec
   const router  = useRouter();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
-  const [wide, setWide] = useState(false);
-
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWide(e.contentRect.width >= SPLIT_FROM_PX));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   const cells = fillWeek52(data.cells);
   const rows  = cells.reduce((m, c) => Math.max(m, c.row + 1), 0);
-  const g     = geometry(rows, wide ? 2 : 1);
+  const g     = geometry(rows, 1);
   const birthYear = parseInt(data.birthdate.slice(0, 4), 10);
   const focus = highlight && highlight.size > 0 ? highlight : null;
 
@@ -211,7 +200,7 @@ export function LifeGrid({ data, visibleCategories, eventsOnly, highlight, selec
       <svg
         viewBox={`0 0 ${g.W} ${g.H}`}
         className="block mx-auto"
-        style={{ width: "100%", height: "auto", maxHeight: wide ? "calc(100dvh - 200px)" : undefined, minHeight: wide ? 360 : undefined }}
+        style={{ width: "100%", height: "auto", maxWidth: g.W }}
         onMouseLeave={() => setTooltip(null)}
       >
         {/* Row gutters: tap an age or a year to open that year */}

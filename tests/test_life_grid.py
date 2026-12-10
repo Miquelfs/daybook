@@ -1,4 +1,4 @@
-"""Life in weeks: a 100-year grid, ongoing periods coloured up to now."""
+"""Life in weeks: a 90-year grid, ongoing periods coloured up to now, a year in numbers."""
 
 import sqlite3
 import unittest
@@ -24,11 +24,11 @@ class GridTest(unittest.TestCase):
                   ((date.today() - timedelta(days=400)).isoformat(),))
         self.c = c
 
-    def test_hundred_years(self):
+    def test_ninety_years(self):
         g = get_grid(self.c)
-        self.assertEqual(LIFE_YEARS, 100)
-        self.assertEqual(len(g.cells), 100 * 52)
-        self.assertEqual(max(c.row for c in g.cells), 99)
+        self.assertEqual(LIFE_YEARS, 90)
+        self.assertEqual(len(g.cells), 90 * 52)
+        self.assertEqual(max(c.row for c in g.cells), 89)
 
     def test_an_ongoing_period_colours_last_week_and_this_one(self):
         cells = get_grid(self.c).cells

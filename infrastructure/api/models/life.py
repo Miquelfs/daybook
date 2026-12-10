@@ -100,7 +100,7 @@ class EventOut(BaseModel):
 # ─── Grid response ────────────────────────────────────────────────────────────
 
 class WeekCell(BaseModel):
-    """One cell in the 100×52 grid."""
+    """One cell in the 90×52 grid."""
     row: int           # age year 0–89
     col: int           # week-of-year 1–52
     week_start: str    # ISO date of the birthday-anchored week start

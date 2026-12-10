@@ -33,8 +33,8 @@ export function LifeGridClient({ grid, periods, events }: Props) {
   const [editingPeriod, setEditingPeriod]     = useState<LifePeriod | null>(null);
   const [editingEvent, setEditingEvent]       = useState<LifeEvent | null>(null);
   const [fabOpen, setFabOpen]                 = useState(false);
-  const [showArchive, setShowArchive]         = useState(false);
-  const [mergeByLabel, setMergeByLabel]       = useState(false);
+  const [showArchive, setShowArchive]         = useState(true);
+  const [mergeByLabel, setMergeByLabel]       = useState(true);
 
   // Highlight: the periods of one name (all its stints) or one period — every other week dims
   const [focus, setFocus] = useState<{ label: string; ids: number[] } | null>(null);
@@ -100,7 +100,7 @@ export function LifeGridClient({ grid, periods, events }: Props) {
   const todayStr  = grid.today;
   const lifeEndStr = (() => {
     const bd = new Date(grid.birthdate);
-    bd.setFullYear(bd.getFullYear() + 100);
+    bd.setFullYear(bd.getFullYear() + 90);
     return bd.toISOString().slice(0, 10);
   })();
   const totalLifeDays = (new Date(lifeEndStr).getTime() - new Date(grid.birthdate).getTime()) / 86400000;
@@ -128,6 +128,26 @@ export function LifeGridClient({ grid, periods, events }: Props) {
     periodsByCategory[cat].sort((a, b) => a.start_date.localeCompare(b.start_date));
   });
 
+  // Total time as years, months and days. Each stint is counted on the calendar (1 Mar → 1 Jun is
+  // 3 months), then the stints are added and carried over (30 days → a month, 12 months → a year).
+  function ymd(list: LifePeriod[]): string {
+    let y = 0, m = 0, d = 0;
+    for (const p of list) {
+      const a = new Date(p.start_date + "T00:00:00");
+      const b = new Date((p.end_date ?? todayStr) + "T00:00:00");
+      let py = b.getFullYear() - a.getFullYear();
+      let pm = b.getMonth() - a.getMonth();
+      let pd = b.getDate() - a.getDate();
+      if (pd < 0) { pm -= 1; pd += new Date(b.getFullYear(), b.getMonth(), 0).getDate(); }
+      if (pm < 0) { py -= 1; pm += 12; }
+      y += py; m += pm; d += pd;
+    }
+    m += Math.floor(d / 30); d %= 30;
+    y += Math.floor(m / 12); m %= 12;
+    const part = (n: number, w: string) => (n ? `${n} ${w}${n === 1 ? "" : "s"}` : "");
+    return [part(y, "year"), part(m, "month"), part(d, "day")].filter(Boolean).join(" ") || "0 days";
+  }
+
   // Combined view — aggregate periods that share a label (e.g. two "Barcelona"
   // stints, two "Iberia" jobs) into a single summary row per label.
   function combinedStats(list: LifePeriod[]) {
@@ -153,21 +173,6 @@ export function LifeGridClient({ grid, periods, events }: Props) {
       (a, b) => a[1][0].start_date.localeCompare(b[1][0].start_date)
     );
   });
-
-  // One chip per period name (all stints together), in the order they began
-  const labelChips = (() => {
-    const groups = new Map<string, LifePeriod[]>();
-    periods
-      .filter((p) => visibleCategories.size === 0 || visibleCategories.has(p.category))
-      .forEach((p) => {
-        const k = `${p.category}\u0000${p.label}`;
-        groups.set(k, [...(groups.get(k) ?? []), p]);
-      });
-    return [...groups.values()]
-      .map((list) => ({ label: list[0].label, ids: list.map((p) => p.id), color: list[0].color,
-                        start: list.reduce((m, p) => (p.start_date < m ? p.start_date : m), list[0].start_date) }))
-      .sort((a, b) => a.start.localeCompare(b.start));
-  })();
 
   const focusSummary = (() => {
     if (!focus) return null;
@@ -201,7 +206,7 @@ export function LifeGridClient({ grid, periods, events }: Props) {
             <span className="text-sm font-medium text-[#FAFAFA] truncate">{focus.label}</span>
             <span className="truncate">
               {focusSummary.earliest.slice(0, 7)} → {focusSummary.latest ? focusSummary.latest.slice(0, 7) : "now"}
-              {" · "}{focusSummary.years} yr · {focusSummary.weeks.toLocaleString()} weeks
+              {" · "}{ymd(periods.filter((p) => focus.ids.includes(p.id)))}
               {focusSummary.stints > 1 && ` · ${focusSummary.stints} stints`}
               {" · "}{focusSummary.pctLived}% of your life so far
             </span>
@@ -210,8 +215,8 @@ export function LifeGridClient({ grid, periods, events }: Props) {
         )}
       </div>
 
-      {/* Grid — wider than the page column so the two halves get room */}
-      <div className="relative left-1/2 -translate-x-1/2 w-[min(1280px,calc(100vw-3rem))]">
+      {/* Grid */}
+      <div>
         <LifeGrid
           data={grid}
           visibleCategories={visibleCategories}
@@ -224,7 +229,7 @@ export function LifeGridClient({ grid, periods, events }: Props) {
         />
       </div>
       {!week && year === null && (
-        <p className="text-[10px] text-[#52525B] mt-1 text-center">Tap a week for its details · tap an age or a year for that year</p>
+        <p className="text-[10px] text-[#52525B] mt-1 text-center">Tap a week for its details · an age or a year for that year · a period below to highlight it</p>
       )}
 
       {/* The year you tapped (an age or calendar year in the gutters) */}
@@ -300,27 +305,6 @@ export function LifeGridClient({ grid, periods, events }: Props) {
         onToggleEventsOnly={() => setEventsOnly((v) => !v)}
       />
 
-      {/* Every period — tap to highlight it on the grid */}
-      {labelChips.length > 0 && (
-        <div className="mt-4">
-          <p className="text-[10px] uppercase tracking-widest text-[#52525B] mb-2">Periods · tap to highlight</p>
-          <div className="flex flex-wrap gap-1.5">
-            {labelChips.map((c) => {
-              const on = focus?.label === c.label && focus.ids.join() === c.ids.join();
-              return (
-                <button key={c.ids.join()} onClick={() => focusLabel(c.label, c.ids)}
-                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
-                    on ? "border-[#F59E0B]/60 text-[#F59E0B] bg-[#F59E0B]/10" : "border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA]"}`}>
-                  <span className="inline-block h-2 w-2 rounded-sm" style={{ background: colorHex(c.color) }} />
-                  {c.label}
-                  {c.ids.length > 1 && <span className="text-[#52525B]">×{c.ids.length}</span>}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Key */}
       <div className="mt-3 flex flex-wrap gap-4 text-xs text-[#3F3F46]">
         <span className="flex items-center gap-1.5">
@@ -386,8 +370,9 @@ export function LifeGridClient({ grid, periods, events }: Props) {
                             <p className="text-xs text-[#3F3F46]">
                               {earliest} → {latest ?? "ongoing"}
                             </p>
+                            <p className="text-xs text-[#A1A1AA] mt-0.5">{ymd(list)}{stints > 1 && <span className="text-[#52525B]"> in total</span>}</p>
                             <p className="text-xs text-[#52525B] mt-0.5">
-                              <span className="text-[#71717A]">{pctLife}%</span> of 100yr life
+                              <span className="text-[#71717A]">{pctLife}%</span> of 90yr life
                               <span className="mx-1.5 text-[#27272A]">·</span>
                               <span className="text-[#71717A]">{pctLived}%</span> of life so far
                               {ongoing && <span className="text-[#3F3F46]"> · ongoing</span>}
@@ -422,8 +407,9 @@ export function LifeGridClient({ grid, periods, events }: Props) {
                           <p className="text-xs text-[#3F3F46]">
                             {p.start_date} → {p.end_date ?? "ongoing"}
                           </p>
+                          <p className="text-xs text-[#A1A1AA] mt-0.5">{ymd([p])}</p>
                           <p className="text-xs text-[#52525B] mt-0.5">
-                            <span className="text-[#71717A]">{pctLife}%</span> of 100yr life
+                            <span className="text-[#71717A]">{pctLife}%</span> of 90yr life
                             <span className="mx-1.5 text-[#27272A]">·</span>
                             <span className="text-[#71717A]">{pctLived}%</span> of life so far
                             {ongoing && <span className="text-[#3F3F46]"> · ongoing</span>}

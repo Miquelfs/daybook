@@ -122,7 +122,7 @@ def _auto_cap_overlaps(
     return capped
 
 
-LIFE_YEARS = 100          # the grid: 100 rows of 52 weeks
+LIFE_YEARS = 90           # the grid: 90 rows of 52 weeks (room to grow if needed)
 
 
 def _week_start_for_age(birthdate: date_cls, age_years: int, week_col: int) -> date_cls:
@@ -385,7 +385,7 @@ def get_grid(conn: DB):
     4. Build a period lookup: for each period, iterate the weeks it spans and
        assign it to the correct (row, col, layer) slot.
     5. Build an event lookup: map each event to its (row, col).
-    6. Emit all 5200 cells (100 years × 52 weeks).
+    6. Emit all 4680 cells (90 years × 52 weeks).
     """
     profile = conn.execute("SELECT * FROM user_profile WHERE id = 1").fetchone()
     if profile is None:
@@ -415,7 +415,7 @@ def get_grid(conn: DB):
     # Instead of stepping week-by-week (which can skip cells when p_end lands
     # between two cursor steps), iterate every (age_year, week_col) cell and
     # test whether the period overlaps the cell's [week_start, week_end] window.
-    # This is O(periods × 100 × 52) ≈ 5 200 × n_periods — fast enough for <200 periods.
+    # This is O(periods × 90 × 52) ≈ 4 680 × n_periods — fast enough for <200 periods.
     period_map: dict[tuple[int, int], list[PeriodOut]] = {}
     for p in periods:
         p_start = date_cls.fromisoformat(p.start_date)

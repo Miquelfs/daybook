@@ -16,11 +16,11 @@ export default async function LifePage() {
   const events  = eventsResult.status === "fulfilled" ? eventsResult.value : [];
 
   return (
-    <main className="w-full px-4 pb-20 pt-6 flex flex-col items-center overflow-x-clip">
+    <main className="w-full px-4 pb-20 pt-6 flex flex-col items-center">
       <div className="w-full max-w-[720px]">
         <div className="mb-6">
           <h1 className="text-xl font-semibold text-[#FAFAFA]">Life in Weeks</h1>
-          <p className="text-xs text-[#52525B] mt-0.5">100 years · 52 weeks each · one square per week</p>
+          <p className="text-xs text-[#52525B] mt-0.5">90 years · 52 weeks each · one square per week</p>
         </div>
 
         {!grid ? (
