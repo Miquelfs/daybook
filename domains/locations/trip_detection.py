@@ -112,6 +112,23 @@ def _observations(lcon: sqlite3.Connection, start: str, end: str) -> dict[str, t
     ):
         _add(r["date"], r["ts"], r["lat"], r["lng"])
 
+    # Places added by hand on the day map: a fix at arrival and at departure — the safeguard for
+    # days Overland missed (pin where you are in the evening, or home the next morning).
+    from domains.locations import manual_places
+    if manual_places.has_column(lcon):
+        for r in lcon.execute(
+            """SELECT date, points_json, segment_start, segment_end FROM tracks
+               WHERE manual = 1 AND date BETWEEN ? AND ?""",
+            (start, end),
+        ):
+            try:
+                pt = json.loads(r["points_json"] or "[]")[0]
+                lat, lng = float(pt["lat"]), float(pt["lng"])
+            except (ValueError, TypeError, KeyError, IndexError):
+                continue
+            _add(r["date"], r["segment_start"], lat, lng)
+            _add(r["date"], r["segment_end"] or r["segment_start"], lat, lng)
+
     return {d: (first[d], last[d]) for d in last}
 
 

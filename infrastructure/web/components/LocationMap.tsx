@@ -346,8 +346,10 @@ export const LocationMap = forwardRef<LocationMapHandle, Props>(function Locatio
     if (!pending || !date) return;
     setSaving(true);
     try {
-      const arrived_at  = arrivedAt  ? `${date}T${arrivedAt}:00Z`  : undefined;
-      const departed_at = departedAt ? `${date}T${departedAt}:00Z` : undefined;
+      // The times typed are your local clock: store them as UTC like every other track.
+      const toUtc = (hm: string) => new Date(`${date}T${hm}:00`).toISOString().replace(/\.\d{3}Z$/, "Z");
+      const arrived_at  = arrivedAt  ? toUtc(arrivedAt)  : undefined;
+      const departed_at = departedAt ? toUtc(departedAt) : undefined;
       await fetch("/api/locations/manual-visit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

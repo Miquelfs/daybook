@@ -1110,12 +1110,15 @@ async def add_manual_visit(request: Request):
     departed_at = body.get("departed_at") or f"{date_str}T12:30:00Z"
     pts_json = f'[{{"lat":{lat},"lng":{lng}}}]'
 
+    from domains.locations import manual_places
     con = _conn()
+    manual_places.ensure_column(con)
+    # manual = 1: counts as a fix for where you slept / trips (manual_places), never dropped as en-route
     con.execute(
         """INSERT OR IGNORE INTO tracks
              (date, segment_start, segment_end, points_json,
-              geocode_name, geocode_city, geocode_country)
-           VALUES (?,?,?,?,?,?,?)""",
+              geocode_name, geocode_city, geocode_country, manual)
+           VALUES (?,?,?,?,?,?,?,1)""",
         (date_str, arrived_at, departed_at, pts_json, place_name, city, country),
     )
     con.commit()

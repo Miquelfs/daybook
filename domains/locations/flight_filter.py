@@ -253,6 +253,12 @@ def _clean_date(con: sqlite3.Connection, date: str, windows: list[tuple[str, str
         if s and e and any(ws <= s and e <= we for ws, we in windows):
             drop_trk.add(r["id"])
 
+    # A place you added by hand is never en-route noise.
+    from domains.locations import manual_places
+    if drop_trk and manual_places.has_column(con):
+        drop_trk -= {r[0] for r in con.execute(
+            f"SELECT id FROM tracks WHERE manual = 1 AND id IN ({','.join('?' * len(drop_trk))})", list(drop_trk))}
+
     deleted_tracks = 0
     if drop_trk:
         con.executemany("DELETE FROM tracks WHERE id = ?", [(i,) for i in drop_trk])

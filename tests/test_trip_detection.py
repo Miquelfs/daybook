@@ -74,6 +74,29 @@ class TripDetectionTest(unittest.TestCase):
         self.assertEqual([tuple(r) for r in self.trips()], [("2026-10-20", "2026-10-20")])
 
 
+    def _pin(self, d, where, start, end):
+        import json
+        from domains.locations import manual_places
+        self.l.execute("ALTER TABLE tracks ADD COLUMN segment_start")
+        self.l.execute("ALTER TABLE tracks ADD COLUMN segment_end")
+        self.l.execute("ALTER TABLE tracks ADD COLUMN points_json")
+        manual_places.ensure_column(self.l)
+        self.l.execute("INSERT INTO tracks(date, segment_start, segment_end, points_json, manual) VALUES(?,?,?,?,1)",
+                       (d, start, end, json.dumps([{"lat": where[0], "lng": where[1]}])))
+
+    def test_place_added_at_home_in_the_evening_is_a_home_night(self):
+        self.ping("2026-10-12", BCN, "2026-10-12T15:00:00Z")   # Overland's last fix: away
+        self._pin("2026-10-12", PMI, "2026-10-12T21:00:00Z", "2026-10-12T21:30:00Z")
+        self.l.commit()
+        self.assertEqual(self.trips(), [])
+
+    def test_place_added_away_in_the_evening_is_an_away_night(self):
+        self.ping("2026-10-12", PMI, "2026-10-12T08:00:00Z")   # Overland stopped after the morning
+        self._pin("2026-10-12", LHR, "2026-10-12T20:00:00Z", "2026-10-12T22:00:00Z")
+        self.ping("2026-10-13", PMI, "2026-10-13T18:00:00Z")
+        self.l.commit()
+        self.assertEqual([tuple(r) for r in self.trips()], [("2026-10-12", "2026-10-12")])
+
     def _bcn_then_london(self):
         """Barcelona 3 nights, then straight on to London 2 nights, home on the 6th — one detected run."""
         for d in ("2026-10-01", "2026-10-02", "2026-10-03"):
