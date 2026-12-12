@@ -1079,8 +1079,9 @@ async def add_manual_visit(request: Request):
     city = body.get("city")
     country = body.get("country")
 
-    # Reverse-geocode if no name provided
-    if not place_name:
+    # Reverse-geocode for whatever's missing: the map sends the name you typed but no city, and the
+    # Timeline lists a day by its cities — a pin without one (named "Casa Mallorca") never showed.
+    if not place_name or not city:
         try:
             import urllib.parse, urllib.request, json as _json
             params = urllib.parse.urlencode({
@@ -1094,7 +1095,7 @@ async def add_manual_visit(request: Request):
             with urllib.request.urlopen(req, timeout=10) as resp:
                 geo = _json.loads(resp.read().decode())
             addr = geo.get("address", {})
-            place_name = (
+            place_name = place_name or (
                 geo.get("name") or addr.get("amenity") or addr.get("building")
                 or addr.get("road") or geo.get("display_name", "").split(",")[0]
             )
@@ -1104,7 +1105,7 @@ async def add_manual_visit(request: Request):
             )
             country = country or addr.get("country")
         except Exception:
-            place_name = f"{lat:.4f}, {lng:.4f}"
+            place_name = place_name or f"{lat:.4f}, {lng:.4f}"
 
     arrived_at = body.get("arrived_at") or f"{date_str}T12:00:00Z"
     departed_at = body.get("departed_at") or f"{date_str}T12:30:00Z"
