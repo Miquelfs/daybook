@@ -139,15 +139,18 @@ export function Stats({ cols = 3, children }: { cols?: 2 | 3 | 4; children: Reac
   return <div className={`grid grid-cols-2 ${wide} gap-2`}>{children}</div>;
 }
 
-/** A small rounded tag. `accent` (amber) marks what's new / selected — the app's only accent. */
-export function Chip({ children, href, accent = false, title }: {
+/** A small rounded tag. `accent` (amber) marks what's new / selected — the app's only accent.
+ *  `external` opens the link in a new tab (Lichess, chess.com) so Daybook stays open behind it. */
+export function Chip({ children, href, accent = false, external = false, title }: {
   children: React.ReactNode;
   href?: string;
   accent?: boolean;
+  external?: boolean;
   title?: string;
 }) {
   const cls = `inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full transition-colors ${
     accent ? "bg-[#F59E0B]/10 text-[#F59E0B]" : "bg-[#18181B] text-[#A1A1AA]"}${href ? " hover:text-[#FAFAFA]" : ""}`;
+  if (href && external) return <a href={href} target="_blank" rel="noreferrer" title={title} className={cls}>{children}</a>;
   return href
     ? <Link href={href} title={title} className={cls}>{children}</Link>
     : <span title={title} className={cls}>{children}</span>;

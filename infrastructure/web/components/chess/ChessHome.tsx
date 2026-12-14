@@ -154,7 +154,7 @@ export function ChessHome() {
           </Stats>
 
           <Block title="Theme of the week" note="20–25 minutes of Lichess puzzles on it, accuracy over speed.">
-            <Chip href={s.theme.url} accent>{s.theme.label} ↗</Chip>
+            <Chip href={s.theme.url} accent external>{s.theme.label} ↗</Chip>
           </Block>
 
           {s.screen_swap && s.screen_swap.distracting_now != null && (
