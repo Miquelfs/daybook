@@ -259,8 +259,23 @@ between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
   or bored). Every check is kept with its reason and the game you then started (`played_url`). `GET /chess/gate/pass`
   answers the iPhone Shortcut ("go" for 3 min after a Play for training). Composure streak = days without a chain (a game
   straight after 2 losses in a row, or > 3 games in a day), from the plan's first day.
-- Phases D2–D7 (engine, puzzles, reviews, plan/Today, Lichess/insights, Claude) follow SPEC §13. Engine work: nodes-limited
-  profiles, bulk on the Mac, never heavy on the Pi.
+- **Engine (D2)** `domains/chess/analysis/`: Stockfish via python-chess (lazy import — the API boots without it), node-limited
+  profiles in `engine.py` (METRICS 100k, PUZZLE 500k over every legal move, REVIEW 2M), keyed by `run_key`
+  (`metrics·sf<ver>·100k`). Every position is searched on a **cleared hash** (Stockfish 19 ignores the node limit with a full
+  hash — one endgame took 16 min) with a python watchdog that restarts the engine and retries once, else skips the position.
+  Workers are threads with one engine each (a process pool hung at exit). `games.py` → `moves` + `game_metrics` (blunders,
+  punish rate, missed mates, fast blunders, decisive blunder, rule flags). Bulk on the Mac: `make chess-analyse` (games since
+  `CHESS_SINCE`, 4 workers, then puzzles) → `make chess-push`; the Pi only tops up: `step chess_analyse` (8 min) /
+  `step chess_puzzles` (4 min), `nice -n 19`. Pi needs `apt install stockfish` + `pip install -r requirements.txt` (python-chess).
+- **Puzzles (D3)** `domains/chess/puzzles/`: `build.py` turns my blunders into puzzles (kept only if ≤ 3 moves within 0.08 win
+  chance of the best, the game move isn't one, and it cost ≥ 0.2), storing every legal move's score (`puzzles.analysis`) so
+  the start position needs no engine. `schedule.py`: Leitner boxes (1, 3, 7, 14, 30, 90 days), 10 new a day (theme of the
+  week first), leeches (4 lapses) auto-flagged for Claude (`GET /chess/flags` → `PUT /chess/flags/{id}`). State is Pi-only;
+  the prototype's progress imports once by (url, ply) (`puzzles/prototype.py`). Trainer `/chess/puzzles`
+  (`components/chess/PuzzleTrainer.tsx`, chessground + chess.js): one attempt, hint, the "same move as in your game" warning,
+  explanation facts with arrows (`explain.py`, ported), explore mode — positions past the start are scored by Stockfish WASM
+  in the browser (`lib/stockfish.ts`, `public/stockfish/`, lite single-thread, GPL — COPYING.txt kept).
+- Phases D4–D7 (reviews, plan/Today, Lichess/insights, Claude) follow SPEC §13. Engine work stays bulk on the Mac.
 
 ## Key Directories
 

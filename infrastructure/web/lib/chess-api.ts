@@ -36,10 +36,44 @@ export type ChessSummary = {
     chess_per_day: number;
   } | null;
   theme: { key: string; label: string; url: string };
+  process: ChessProcess;
+  by_session: (ProcessAgg & { key: string; label: string })[];
+  puzzles: PuzzleStats | null;
   games_total: number;
   games_ten: number;
   recent: ChessGame[];
 };
+
+// D2 — process metrics from the engine (blunders/game etc.), last 30 analysed 10|0 games vs the 30 before.
+export type ProcessAgg = {
+  games: number; blunders?: number; mistakes?: number; punish?: number | null; missed_mates?: number;
+  fast_blunders?: number; decisive_losses?: number | null;
+};
+export type Checkpoint = { date: string; rating: number; blunders: number; clock: number; punish: number };
+export type ChessProcess = {
+  recent: ProcessAgg; before: ProcessAgg; series: (ProcessAgg & { week: string })[];
+  flags: Record<string, number>; target: Checkpoint; analysed: number; backlog: number;
+};
+
+// D3 — puzzles from my own games.
+export type Shape = { orig: string; dest?: string; brush: string };
+export type Fact = { t: string; shapes: Shape[] };
+export type PuzzleKind = "hung_material" | "missed_punish" | "missed_mate" | "other";
+export type ScoredMove = { uci: string; san: string; cp: number; mate: number | null; pv: string[] };
+export type Puzzle = {
+  id: number; url: string; ply: number; move_no: number | null; fen: string; last_move_uci: string | null;
+  my_color: "white" | "black"; played_san: string; played_uci: string; played_cp: number | null; best_cp: number | null;
+  accepted: string[]; solution: string[]; refutation: string | null; kind: PuzzleKind; themes: string[];
+  phase: string | null; game_date: string | null; box: number | null; lapses: number; due: string | null;
+  analysis: ScoredMove[] | null; repeats: number; leech: boolean;
+  flag: { question: string | null; explanation: string | null; explained_at: string | null } | null;
+  why: { position: Fact[]; best: Fact[]; played: Fact[] };
+};
+export type PuzzleStats = {
+  total: number; seen: number; mastered: number; due: number; new_today: number; leeches: number;
+  week_reviews: number; week_correct: number; week_repeated_game_move: number; done_today: number;
+};
+export type AnswerResult = { box: number; due: string; lapses: number; leech: boolean; repeated_game_move: boolean };
 
 export type GateVerdict = "play" | "review" | "stop";
 export type GateReason = "training" | "bored" | "tilted";
@@ -88,6 +122,13 @@ export const chessApi = {
   openGate: () => send<GateCheck>("/gate"),
   setReason: (id: number, reason: GateReason) => send<GateCheck>(`/gate/${id}/reason`, { reason }),
   saveLesson: (url: string, lesson: string) => send<{ ok: boolean }>("/reviews", { url, lesson }),
+  puzzleQueue: () => get<Puzzle[]>("/puzzles/queue"),
+  puzzleStats: () => get<PuzzleStats>("/puzzles/stats"),
+  answer: (id: number, body: { correct: boolean; hint: boolean; answer_uci: string | null; seconds: number; device: string }) =>
+    send<AnswerResult>(`/puzzles/${id}/answer`, body),
+  flag: (id: number, question: string) => send<NonNullable<Puzzle["flag"]>>(`/puzzles/${id}/flag`, { question }),
+  why: (fen: string, uci: string, line: string[]) =>
+    get<Fact[]>(`/why?fen=${encodeURIComponent(fen)}&uci=${uci}&line=${line.join(",")}`),
 };
 
 /** 365 → "6:05" */

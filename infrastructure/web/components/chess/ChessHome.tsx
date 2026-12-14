@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ShieldCheck } from "lucide-react";
+import { Puzzle as PuzzleIcon, ShieldCheck } from "lucide-react";
 import { Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ActionButton, Block, Chip, Empty, Hero, PageHeader, Panel, Skeleton, Stat, Stats } from "@/components/ui/kit";
 import { AreaPlan } from "@/components/plan/AreaPlan";
-import { chessApi, clock, pct, RESULT_MARK, type ChessGame, type ChessSummary } from "@/lib/chess-api";
+import { chessApi, clock, pct, RESULT_MARK, type ChessGame, type ChessSummary, type ProcessAgg } from "@/lib/chess-api";
 
 const AXIS = { fontSize: 10, fill: "var(--viz-axis)" };
 const TOOLTIP_BOX = "rounded-lg border border-[#27272A] bg-[#0D0D0F] px-3 py-2 text-xs";
@@ -91,6 +91,120 @@ function Chains({ s }: { s: ChessSummary }) {
   );
 }
 
+const FLAG_LABEL: Record<string, string> = {
+  lost_with_time: "Lost with time on the clock",
+  rushed_middlegame: "Rushed the middlegame",
+  fast_blunders: "Blunders played fast",
+  unpunished: "Their blunder left unpunished",
+  pawn_f3: "Early f3", pawn_g4: "Early g4", pawn_f6: "Early …f6", pawn_g5: "Early …g5",
+  early_queen: "Early queen",
+  not_castled: "Not castled",
+};
+
+const num = (x: number | null | undefined, d = 1) => (x == null ? "—" : x.toFixed(d));
+const arrowOf = (now?: number | null, before?: number | null, lowerIsBetter = true) => {
+  if (now == null || before == null || now === before) return "";
+  return (now < before) === lowerIsBetter ? " ↓ better" : " ↑ worse";
+};
+
+// D2 — what the engine sees in your games, against the quarter's checkpoint.
+function Process({ s }: { s: ChessSummary }) {
+  const pr = s.process;
+  const r: ProcessAgg = pr.recent, b: ProcessAgg = pr.before, t = pr.target;
+  if (!r.games) {
+    return (
+      <Block title="Your process" note="Engine analysis of your 10|0 games.">
+        <Empty>No games analysed yet{pr.backlog ? ` — ${pr.backlog} waiting` : ""}. Run make chess-analyse on the Mac, then make chess-push.</Empty>
+      </Block>
+    );
+  }
+  const flags = Object.entries(pr.flags).sort((x, y) => y[1] - x[1]);
+  const series = pr.series.filter((w) => w.blunders != null).map((w) => ({ t: T(w.week), blunders: w.blunders }));
+  return (
+    <Block title="Your process"
+           note={`Last ${r.games} analysed 10|0 games${b.games ? ` vs the ${b.games} before` : ""} · target by ${DAY(t.date)} ${t.date.slice(0, 4)}${pr.backlog ? ` · ${pr.backlog} still to analyse` : ""}`}>
+      <Stats cols={4}>
+        <Stat label="Blunders / game" value={num(r.blunders)} sub={`aim ≤ ${t.blunders}${arrowOf(r.blunders, b.blunders)}`} />
+        <Stat label="Punished their blunders" value={pct(r.punish)} sub={`aim ${pct(t.punish)}${arrowOf(r.punish, b.punish, false)}`} />
+        <Stat label="Missed mates / game" value={num(r.missed_mates, 2)} sub={b.games ? `was ${num(b.missed_mates, 2)}` : "aim 0"} />
+        <Stat label="Losses on one blunder" value={pct(r.decisive_losses)} sub={`fast blunders ${num(r.fast_blunders, 2)}/game`} />
+      </Stats>
+      {series.length >= 3 && (
+        <div className="h-28 mt-3 -ml-4">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={series} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+              <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(x: number) => DAY(new Date(x).toISOString().slice(0, 10))}
+                     tick={AXIS} axisLine={false} tickLine={false} />
+              <YAxis tick={AXIS} axisLine={false} tickLine={false} width={40} domain={[0, "auto"]} />
+              <ReferenceLine y={t.blunders} stroke="var(--viz-ref)" strokeDasharray="4 4" />
+              <Tooltip content={({ active, payload }) => {
+                const p = payload?.[0]?.payload as { t: number; blunders: number } | undefined;
+                if (!active || !p) return null;
+                return <div className={TOOLTIP_BOX}><p className="text-[#A1A1AA]">week of {DAY(new Date(p.t).toISOString().slice(0, 10))}</p>
+                  <p className="text-[#FAFAFA]">{p.blunders} blunders/game</p></div>;
+              }} />
+              <Line dataKey="blunders" type="monotone" stroke="#F59E0B" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      {flags.length > 0 && (
+        <Panel className="mt-3 divide-y divide-[#18181B]">
+          {flags.map(([k, n]) => (
+            <div key={k} className="flex items-center justify-between px-4 py-2 text-sm">
+              <span className="text-[#A1A1AA]">{FLAG_LABEL[k] ?? k}</span>
+              <span className="tabular-nums text-[#71717A]">{n} of {r.games}</span>
+            </div>
+          ))}
+        </Panel>
+      )}
+    </Block>
+  );
+}
+
+// The "one more game" cost, in blunders.
+function BySession({ s }: { s: ChessSummary }) {
+  const rows = s.by_session.filter((g) => g.games > 0);
+  if (!rows.length) return null;
+  const first = rows.find((g) => g.key === "first")?.blunders ?? null;
+  return (
+    <Block title="Blunders by game in a session" note="Analysed rated games; a session is games ≤ 15 min apart.">
+      <Panel className="divide-y divide-[#18181B]">
+        {rows.map((g) => {
+          const worse = first != null && g.blunders != null && g.games >= 5 && g.blunders > first + 0.3;
+          return (
+            <div key={g.key} className="flex items-center justify-between px-4 py-2.5 text-sm">
+              <span className="text-[#A1A1AA]">{g.label}</span>
+              <span className="tabular-nums">
+                <span className={worse ? "text-rose-400" : ""}>{num(g.blunders)}</span>
+                <span className={`text-xs ml-2 ${g.games < 10 ? "text-[#52525B]" : "text-[#71717A]"}`}>{g.games} game{g.games === 1 ? "" : "s"}{g.games < 10 ? " · few" : ""}</span>
+              </span>
+            </div>
+          );
+        })}
+      </Panel>
+    </Block>
+  );
+}
+
+function Puzzles({ s }: { s: ChessSummary }) {
+  const pz = s.puzzles;
+  if (!pz || !pz.total) return null;
+  const today = pz.due + pz.new_today;
+  return (
+    <Block title="Puzzles from your games"
+           note={`${pz.seen} of ${pz.total} seen · ${pz.mastered} mastered${pz.week_reviews ? ` · 7-day accuracy ${pct(pz.week_correct / pz.week_reviews)}` : ""}`}
+           action={<Link href="/chess/puzzles" className="inline-flex items-center gap-1 text-xs bg-[#F59E0B]/10 border border-[#F59E0B]/30 text-[#F59E0B] hover:bg-[#F59E0B]/20 rounded-lg px-3 py-1.5 transition-colors"><PuzzleIcon size={13} />{today ? "Start" : "Open"}</Link>}>
+      <Stats cols={4}>
+        <Stat label="Due today" value={pz.due} href="/chess/puzzles" />
+        <Stat label="New today" value={pz.new_today} href="/chess/puzzles" />
+        <Stat label="Done today" value={pz.done_today} />
+        <Stat label="Game move again" value={pz.week_repeated_game_move} sub="this week" />
+      </Stats>
+    </Block>
+  );
+}
+
 function GameRow({ g }: { g: ChessGame }) {
   const res = g.result === "win" ? "text-emerald-400" : g.result === "loss" ? "text-rose-400" : "text-[#A1A1AA]";
   const tc = g.time_control === "600" ? "10|0" : g.time_class;
@@ -153,6 +267,8 @@ export function ChessHome() {
                   sub={s.fast_games_this_week ? <span className="text-rose-400">{s.fast_games_this_week} blitz/bullet</span> : "playing time"} />
           </Stats>
 
+          <Puzzles s={s} />
+
           <Block title="Theme of the week" note="20–25 minutes of Lichess puzzles on it, accuracy over speed.">
             <Chip href={s.theme.url} accent external>{s.theme.label} ↗</Chip>
           </Block>
@@ -182,6 +298,10 @@ export function ChessHome() {
               </Stats>
             </Block>
           )}
+
+          <Process s={s} />
+
+          <BySession s={s} />
 
           <Chains s={s} />
 
