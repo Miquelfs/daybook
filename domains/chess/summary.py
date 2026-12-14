@@ -11,13 +11,14 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 from statistics import median
 
 from domains.chess.db import DAYBOOK_PATH
-from domains.chess.plan import MAX_GAMES_A_DAY, MILESTONES, PLAN_START, next_milestone, theme_of_week
+from domains.chess.plan import MAX_GAMES_A_DAY, MILESTONES, PLAN_START, next_checkpoint, next_milestone, theme_of_week
 
 LIVE = "time_class != 'daily' AND duration_s IS NOT NULL"
 TEN = "time_control = '600' AND rules = 'chess' AND rated = 1"
@@ -182,6 +183,69 @@ def screen_swap(con: sqlite3.Connection, today: date, daybook: Path | str | None
     }
 
 
+# ── Process numbers (D2): from the Stockfish metrics run of each rated 10|0 game ───────────────────────
+
+METRICS_SQL = f"""SELECT g.url, g.local_date, g.result, g.session_pos, g.loss_streak, m.blunders, m.mistakes,
+    m.opp_blunders, m.punished, m.missed_mates, m.fast_blunders, m.decisive_blunder_ply, m.rule_flags
+    FROM games g JOIN game_metrics m ON m.url = g.url AND m.run_key = (
+        SELECT MIN(run_key) FROM game_metrics x WHERE x.url = g.url AND x.run_key LIKE 'metrics·%')
+    WHERE g.account = ? AND g.{TEN.replace(' AND ', ' AND g.')}"""
+
+
+def _agg(rows) -> dict:
+    n = len(rows)
+    if not n:
+        return {"games": 0}
+    opp = sum(r["opp_blunders"] for r in rows)
+    losses = [r for r in rows if r["result"] == "loss"]
+    return {
+        "games": n,
+        "blunders": round(sum(r["blunders"] for r in rows) / n, 2),
+        "mistakes": round(sum(r["mistakes"] for r in rows) / n, 2),
+        "punish": round(sum(r["punished"] for r in rows) / opp, 3) if opp else None,
+        "missed_mates": round(sum(r["missed_mates"] for r in rows) / n, 2),
+        "fast_blunders": round(sum(r["fast_blunders"] for r in rows) / n, 2),
+        "decisive_losses": round(sum(1 for r in losses if r["decisive_blunder_ply"]) / len(losses), 3) if losses else None,
+    }
+
+
+def process(con: sqlite3.Connection, today: date, last_n: int = 30) -> dict:
+    acc = current_account(con)
+    rows = con.execute(METRICS_SQL + " ORDER BY g.end_time DESC", (acc,)).fetchall()
+    recent = rows[:last_n]
+    prev = rows[last_n:2 * last_n]
+    # weekly blunders/game, last 12 weeks with games
+    weeks: dict[str, list] = {}
+    for r in rows:
+        d = date.fromisoformat(r["local_date"])
+        weeks.setdefault((d - timedelta(days=d.weekday())).isoformat(), []).append(r)
+    series = [{"week": w, **_agg(v)} for w, v in sorted(weeks.items())[-12:]]
+    # habits: how often each rule flag shows up in the recent games
+    flags: dict[str, int] = {}
+    for r in recent:
+        for k, v in json.loads(r["rule_flags"] or "{}").items():
+            for name in (v if isinstance(v, list) else [k]):
+                flags[name] = flags.get(name, 0) + 1
+    backlog = con.execute(f"SELECT COUNT(*) FROM games g WHERE account=? AND {TEN} AND n_moves > 0 AND NOT EXISTS "
+                          f"(SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%')",
+                          (acc,)).fetchone()[0]
+    return {"recent": _agg(recent), "before": _agg(prev), "series": series, "flags": flags,
+            "target": next_checkpoint(today), "analysed": len(rows), "backlog": backlog}
+
+
+def by_session(con: sqlite3.Connection, last_n: int = 1000) -> list[dict]:
+    """Blunders/game by the game's place in its session, and right after losses — the "one more game" cost."""
+    rows = con.execute(METRICS_SQL + " AND g.session_pos IS NOT NULL ORDER BY g.end_time DESC LIMIT ?",
+                       (current_account(con), last_n)).fetchall()
+    groups = [
+        ("first", "First game of a session", [r for r in rows if r["session_pos"] == 1]),
+        ("second", "Second game", [r for r in rows if r["session_pos"] == 2]),
+        ("third_plus", "Third game or later", [r for r in rows if r["session_pos"] >= 3]),
+        ("after_loss", "Straight after a loss", [r for r in rows if r["session_pos"] > 1 and r["loss_streak"] >= 1]),
+    ]
+    return [{"key": k, "label": lab, **_agg(g)} for k, lab, g in groups]
+
+
 def game_row(r: sqlite3.Row) -> dict:
     keys = ["url", "local_date", "start_utc", "time_class", "time_control", "rated", "my_color", "my_rating",
             "opp_rating", "opp_name", "result", "how", "opening", "n_moves", "my_clock_end", "duration_s",
@@ -222,4 +286,12 @@ def summary(con: sqlite3.Connection, today: date | None = None, daybook=DAYBOOK_
         "games_total": counts[0],
         "games_ten": counts[1] or 0,
         "recent": recent_games(con, 12),
+        "process": process(con, today),
+        "by_session": by_session(con),
+        "puzzles": _puzzle_stats(con, today),
     }
+
+
+def _puzzle_stats(con: sqlite3.Connection, today: date) -> dict:
+    from domains.chess.puzzles.schedule import stats
+    return stats(con, today)

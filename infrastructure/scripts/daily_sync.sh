@@ -249,6 +249,11 @@ step life_review python -m domains.insights.life_review --auto
 # Hourly on purpose: the open month is asked with its ETag, so an hour without a game costs one 304,
 # and a game shows within the hour (the pre-game check also reads chess.com itself when opened).
 step chess_fetch python -m domains.chess.sync
+# Stockfish over the new rated 10|0 games, then their mistakes → puzzles. Hourly, so a game is analysed
+# within the hour; at the lowest CPU priority (the engine inherits it) and capped so it never holds
+# up the run — leftovers wait for the next hour. Nothing new → no engine is started.
+step chess_analyse nice -n 19 python -m domains.chess.analysis.run --minutes 8
+step chess_puzzles nice -n 19 python -m domains.chess.puzzles.build --minutes 4
 
 # Portfolio prices: yesterday's closes (yfinance), once a night — the first run from 03:00 on
 # your clock, when every market's close is in. A close doesn't change, so the other hours skip it.

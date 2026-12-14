@@ -30,9 +30,20 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     return con
 
 
+# Additive changes to tables that already exist on the Pi (each ignored once applied).
+ALTERS = [
+    "ALTER TABLE puzzles ADD COLUMN analysis TEXT",   # every legal move at the start position (JSON)
+]
+
+
 def init(con: sqlite3.Connection) -> None:
-    """Create every table (idempotent) and the two accounts."""
+    """Create every table (idempotent), apply ALTERS, seed the two accounts."""
     con.executescript(SCHEMA_PATH.read_text())
+    for stmt in ALTERS:
+        try:
+            con.execute(stmt)
+        except sqlite3.OperationalError:
+            pass  # already there
     con.executemany("INSERT OR IGNORE INTO accounts (username, is_current, note) VALUES (?,?,?)", ACCOUNTS)
     con.commit()
 

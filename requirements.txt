@@ -21,3 +21,4 @@ pymupdf
 yfinance
 anthropic
 timezonefinder
+chess>=1.10          # python-chess: chess domain analysis + puzzles (Stockfish: apt install stockfish)

@@ -70,7 +70,18 @@ def state(con: sqlite3.Connection, today: date, now: datetime | None = None) -> 
             "lesson": lesson,
         },
         "theme": theme_of_week(today),
+        "deep_session": deep_session(con),
     }
+
+
+def deep_session(con: sqlite3.Connection) -> dict | None:
+    """Blunders/game in the first vs the third-or-later game of a session — quoted when the check says stop."""
+    from domains.chess.summary import by_session
+    g = {r["key"]: r for r in by_session(con)}
+    a, b = g.get("first", {}), g.get("third_plus", {})
+    if a.get("games", 0) >= 10 and b.get("games", 0) >= 10 and b["blunders"] > a["blunders"]:
+        return {"first": a["blunders"], "third": b["blunders"], "games": b["games"]}
+    return None
 
 
 def verdict(st: dict, reason: str | None) -> tuple[str, str]:
@@ -79,7 +90,10 @@ def verdict(st: dict, reason: str | None) -> tuple[str, str]:
     if reason == "tilted":
         return "stop", "Tilted is when pieces get hung. No rated game now — come back tomorrow."
     if st["losses_in_row"] >= STOP_AFTER_LOSSES:
-        return "stop", f"{st['losses_in_row']} losses in a row today. Done for today — the next one won't win them back."
+        deep = st.get("deep_session")
+        extra = (f" Your third game onwards: {deep['third']} blunders a game vs {deep['first']} in the first."
+                 if deep else "")
+        return "stop", f"{st['losses_in_row']} losses in a row today. Done for today — the next one won't win them back.{extra}"
     if st["budget"] == 0:
         return "stop", "Sunday: no games. Endgames, your weekly report and your own blunders."
     if st["games_today"] >= st["budget"]:

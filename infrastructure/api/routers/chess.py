@@ -8,6 +8,15 @@ Chess — the road to 2000 rapid (10|0) in 2027 (domains/chess, its own chess.db
   GET  /chess/gate/pass            "go" | "check" — for the iPhone Shortcut on opening chess.com
   GET  /chess/gate/stats           checks by reason, played after a Stop
   POST /chess/reviews              {url, lesson}: the one line written before the engine
+  GET  /chess/puzzles/queue        today's puzzles (due, then up to 10 new) with facts + start analysis
+  GET  /chess/puzzles/stats        seen / mastered / due / 7-day accuracy / repeats
+  GET  /chess/puzzles/{id}         one puzzle
+  POST /chess/puzzles/{id}/answer  {correct, hint, answer_uci, seconds}
+  POST /chess/puzzles/{id}/flag    {question} → queued for Claude
+  GET  /chess/why                  ?fen&uci&line=uci,uci — facts + board shapes for any move of mine
+  GET  /chess/flags?pending=1      flagged puzzles for /explain-puzzles (Claude Code on the Mac)
+  PUT  /chess/flags/{id}           {explanation, by}
+python-chess is imported inside the puzzle/why endpoints: the API boots without it.
 """
 
 from __future__ import annotations
@@ -35,6 +44,23 @@ class ReasonIn(BaseModel):
 class LessonIn(BaseModel):
     url: str
     lesson: str
+
+
+class AnswerIn(BaseModel):
+    correct: bool
+    hint: bool = False
+    answer_uci: str | None = None
+    seconds: float | None = None
+    device: str | None = None
+
+
+class FlagIn(BaseModel):
+    question: str | None = None
+
+
+class ExplanationIn(BaseModel):
+    explanation: str
+    by: str = "claude-code"
 
 
 @router.get("/summary")
@@ -88,4 +114,75 @@ def save_lesson(body: LessonIn, con: DB):
         raise HTTPException(422, str(e))
     except KeyError:
         raise HTTPException(404, "unknown game")
+    return {"ok": True}
+
+
+# ── Puzzles (D3) ────────────────────────────────────────────────────────────────
+
+@router.get("/puzzles/queue")
+def puzzle_queue(con: DB):
+    from domains.chess.plan import theme_of_week
+    from domains.chess.puzzles import schedule
+    return schedule.queue(con, theme=theme_of_week(date.today())["key"])
+
+
+@router.get("/puzzles/stats")
+def puzzle_stats(con: DB):
+    from domains.chess.puzzles import schedule
+    return schedule.stats(con)
+
+
+@router.get("/puzzles/{puzzle_id}")
+def puzzle_one(puzzle_id: int, con: DB):
+    from domains.chess.puzzles import schedule
+    p = schedule.one(con, puzzle_id)
+    if p is None:
+        raise HTTPException(404, "no such puzzle")
+    return p
+
+
+@router.post("/puzzles/{puzzle_id}/answer")
+def puzzle_answer(puzzle_id: int, body: AnswerIn, con: DB):
+    from domains.chess.puzzles import schedule
+    try:
+        return schedule.answer(con, puzzle_id, body.correct, body.hint, body.answer_uci, body.seconds, body.device)
+    except KeyError:
+        raise HTTPException(404, "no such puzzle")
+
+
+@router.post("/puzzles/{puzzle_id}/flag")
+def puzzle_flag(puzzle_id: int, body: FlagIn, con: DB):
+    from domains.chess.puzzles import schedule
+    if not con.execute("SELECT 1 FROM puzzles WHERE id=?", (puzzle_id,)).fetchone():
+        raise HTTPException(404, "no such puzzle")
+    return schedule.flag(con, puzzle_id, body.question)
+
+
+@router.get("/why")
+def why(fen: str, uci: str, line: str = ""):
+    """Facts for MY move `uci` in `fen`; `line` = the opponent's best answer after it (from the phone's engine)."""
+    from domains.chess.analysis import explain
+    try:
+        return explain.why(fen, uci, [u for u in line.split(",") if u], is_best=False)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.get("/flags")
+def flags(con: DB, pending: int = 1):
+    from domains.chess.puzzles import schedule
+    if pending:
+        return schedule.pending_flags(con)
+    return [dict(r) for r in con.execute("SELECT * FROM puzzle_flags ORDER BY flagged_at DESC")]
+
+
+@router.put("/flags/{puzzle_id}")
+def put_flag(puzzle_id: int, body: ExplanationIn, con: DB):
+    from domains.chess.puzzles import schedule
+    try:
+        schedule.explain_flag(con, puzzle_id, body.explanation, body.by)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except KeyError:
+        raise HTTPException(404, "puzzle not flagged")
     return {"ok": True}

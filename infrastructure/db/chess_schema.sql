@@ -156,6 +156,7 @@ CREATE TABLE IF NOT EXISTS puzzles (
     run_key       TEXT,
     created_at    TEXT,
     retired       INTEGER NOT NULL DEFAULT 0,
+    -- analysis TEXT: every legal move at the start (JSON) — added by db.ALTERS
     UNIQUE (url, ply)
 );
 

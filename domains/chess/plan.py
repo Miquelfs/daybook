@@ -16,6 +16,21 @@ MILESTONES = [
     ("2027-12-31", 2000),
 ]
 
+# Checkpoints (TRAINING_PLAN §6): date → targets. clock = minutes left at the end of losses (upper bound);
+# punish = share of opponent blunders punished.
+CHECKPOINTS = [
+    {"date": "2026-12-14", "rating": 1010, "blunders": 3.3, "clock": 6.0, "punish": 0.61},
+    {"date": "2027-03-31", "rating": 1200, "blunders": 2.5, "clock": 3.0, "punish": 0.65},
+    {"date": "2027-06-30", "rating": 1400, "blunders": 2.0, "clock": 3.0, "punish": 0.75},
+    {"date": "2027-09-30", "rating": 1600, "blunders": 1.5, "clock": 2.0, "punish": 0.80},
+    {"date": "2027-12-31", "rating": 2000, "blunders": 1.0, "clock": 2.0, "punish": 0.85},
+]
+
+
+def next_checkpoint(today: date) -> dict:
+    return next((c for c in CHECKPOINTS if date.fromisoformat(c["date"]) > today), CHECKPOINTS[-1])
+
+
 # Games a day (TRAINING_PLAN §4): Mon–Fri 1, Saturday 2, Sunday none (endgames, report, own blunders).
 DAILY_GAMES = {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 2, 6: 0}
 STOP_AFTER_LOSSES = 2       # two losses in a row → done for the day
