@@ -36,3 +36,5 @@ node_modules/
 Thumbs.db
 data/coll-device/
 data/coll-firmware/
+data/chess_export/
+data/chess_import/

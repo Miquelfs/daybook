@@ -30,6 +30,7 @@ class Ctx:
     conn: sqlite3.Connection
     money: Callable[[], sqlite3.Connection | None] = lambda: None
     locations: Callable[[], sqlite3.Connection | None] = lambda: None
+    chess: Callable[[], sqlite3.Connection | None] = lambda: None
     net_worth: Callable[[], float | None] = lambda: None
     _cache: dict = field(default_factory=dict)
 
@@ -368,6 +369,32 @@ _reg(Metric("net_worth", "Net worth", "money", "€", "level",
 _reg(Metric("saved", "Money saved", "money", "€", "sum", "Income minus expenses over the period."), _saved)
 _reg(Metric("budget_months", "Months within budget", "money", "months", "sum",
             "Finished months where spending stayed under the total budget."), _budget_months)
+
+# Chess
+def _chess_ro() -> sqlite3.Connection | None:
+    """chess.db read-only, for callers that built Ctx without the router's lazy opener."""
+    from domains.chess.db import db_path
+    path = db_path()
+    if not path.exists() or path.stat().st_size == 0:
+        return None
+    return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+
+
+def _chess_rapid(ctx: Ctx, start: date, end: date, _p) -> tuple[float | None, float | None]:
+    """chess.com rapid rating after the last rated rapid game up to `end` (and the one at `start`)."""
+    c = ctx.chess() or ctx.once("chess_ro", _chess_ro)
+    if c is None or not _has_table(c, "games"):
+        return None, None
+    q = ("SELECT my_rating FROM games WHERE rated = 1 AND time_class = 'rapid' AND my_rating IS NOT NULL "
+         "AND account = (SELECT username FROM accounts WHERE is_current = 1 LIMIT 1) AND local_date {} ? "
+         "ORDER BY end_time {} LIMIT 1")
+    last = _one(c, q.format("<=", "DESC"), (_iso(end),))
+    first = _one(c, q.format("<", "DESC"), (_iso(start),)) or _one(c, q.format(">=", "ASC"), (_iso(start),))
+    return last, first
+
+
+_reg(Metric("chess_rapid", "Chess rapid rating", "chess", "", "level",
+            "chess.com rapid rating (miqf) after your latest rated rapid game."), _chess_rapid)
 
 # Aviation
 _reg(Metric("block_hours", "Block hours", "aviation", "h", "sum", "Logbook block time, sims excluded."),

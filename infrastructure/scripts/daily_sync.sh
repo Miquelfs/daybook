@@ -245,6 +245,11 @@ step compute_correlations python -m domains.insights.compute_correlations --both
 # Weekly life review: Sunday, once — patterns + actions for the coming week.
 step life_review python -m domains.insights.life_review --auto
 
+# Chess: new chess.com games + today's rating, then sessions/local dates (domains/chess/sync.py).
+# Hourly on purpose: the open month is asked with its ETag, so an hour without a game costs one 304,
+# and a game shows within the hour (the pre-game check also reads chess.com itself when opened).
+step chess_fetch python -m domains.chess.sync
+
 # Portfolio prices: yesterday's closes (yfinance), once a night — the first run from 03:00 on
 # your clock, when every market's close is in. A close doesn't change, so the other hours skip it.
 PRICE_STAMP="$LOG_DIR/.prices_nightly_$DATE"

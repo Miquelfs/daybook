@@ -3,7 +3,7 @@
 // on that page (Money, Health, Logbook, …). Line icons, like the app's tabs.
 
 import {
-  Activity, Apple, Bike, BookOpen, Car, Clock, Coins, Dumbbell, Earth, FileText, Flame, Footprints, Gauge,
+  Activity, Apple, Bike, BookOpen, Car, ChessKnight, Clock, Coins, Dumbbell, Earth, FileText, Flame, Footprints, Gauge,
   HeartPulse, House, Landmark, Luggage, Moon, Mountain, PiggyBank, Plane, PlaneLanding, PlaneTakeoff,
   Smartphone, Smile, Sparkles, Sprout, Timer, Users, Utensils, Wallet, Waves, Weight, Wrench, BatteryCharging,
   type LucideIcon,
@@ -11,7 +11,7 @@ import {
 
 export type AreaKey =
   | "training" | "health" | "food" | "habits" | "people" | "money" | "aviation"
-  | "travel" | "culture" | "projects" | "home" | "admin" | "personal" | "vehicles";
+  | "travel" | "culture" | "projects" | "home" | "admin" | "personal" | "vehicles" | "chess";
 
 export interface Area {
   key: AreaKey;
@@ -22,6 +22,7 @@ export interface Area {
 
 export const AREAS: Record<AreaKey, Area> = {
   training: { key: "training", label: "Training",  icon: Activity,     href: "/omyra" },
+  chess:    { key: "chess",    label: "Chess",     icon: ChessKnight,  href: "/chess" },
   health:   { key: "health",   label: "Health",    icon: HeartPulse,   href: "/health" },
   food:     { key: "food",     label: "Food",      icon: Apple,        href: "/food" },
   habits:   { key: "habits",   label: "Habits",    icon: Sprout,       href: "/plan?tab=habits" },
@@ -39,8 +40,8 @@ export const AREAS: Record<AreaKey, Area> = {
 
 export const AREA_LIST = Object.values(AREAS);
 
-/** Areas whose page shows a plan panel (AreaPlan) — Money, Health, Logbook, Omyra, Food, Vehicles. */
-export const AREAS_WITH_PANEL = new Set<AreaKey>(["training", "health", "food", "money", "aviation", "vehicles"]);
+/** Areas whose page shows a plan panel (AreaPlan) — Money, Health, Logbook, Omyra, Chess, Food, Vehicles. */
+export const AREAS_WITH_PANEL = new Set<AreaKey>(["training", "chess", "health", "food", "money", "aviation", "vehicles"]);
 
 export function area(key: string | null | undefined): Area {
   return AREAS[(key ?? "") as AreaKey] ?? AREAS.personal;
@@ -57,6 +58,7 @@ const METRIC_ICON: Record<string, LucideIcon> = {
   block_hours: Plane, pic_hours: PlaneTakeoff, sectors: Plane, landings: PlaneLanding,
   countries: Earth, new_countries: Earth, trips: Luggage,
   books: BookOpen, restaurants: Utensils,
+  chess_rapid: ChessKnight,
 };
 
 export function goalIcon(metric: string, areaKey: string | null | undefined): LucideIcon {

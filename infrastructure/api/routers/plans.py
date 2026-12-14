@@ -98,6 +98,17 @@ def _ctx(conn: sqlite3.Connection) -> Iterator[Ctx]:
                 opened["loc"] = c
         return opened["loc"]
 
+    def chess():
+        if "chess" not in opened:
+            opened["chess"] = None
+            from domains.chess.db import db_path
+            path = db_path()
+            if path.exists() and path.stat().st_size > 0:
+                c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+                c.row_factory = sqlite3.Row
+                opened["chess"] = c
+        return opened["chess"]
+
     def net_worth():
         """Same figure as Money → total net worth (holdings + liquid accounts)."""
         from infrastructure.api.routers.money import portfolio_overview
@@ -105,7 +116,7 @@ def _ctx(conn: sqlite3.Connection) -> Iterator[Ctx]:
         return portfolio_overview(m).total_net_worth_eur if m is not None else None
 
     try:
-        yield Ctx(conn, money=money, locations=locations, net_worth=net_worth)
+        yield Ctx(conn, money=money, locations=locations, chess=chess, net_worth=net_worth)
     finally:
         for c in opened.values():
             if c is not None:

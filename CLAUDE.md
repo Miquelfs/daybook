@@ -239,6 +239,29 @@ counting it while the phone is locked (`screenshot.without_daybook`; saved days 
 day's split is stored on `screen_time` (`*_minutes`, re-split on API startup and when a class changes) — metrics
 `screen_distracting` / `screen_productive`. Page: Health → Screen (`/health/screen`).
 
+## Chess (road to 2000 rapid, 2027)
+
+Spec + plan: `~/Desktop/chess/docs/SPEC.md`, `~/Desktop/chess/TRAINING_PLAN.md` (the prototype there is the reference
+implementation until D3). Domain `domains/chess/`, router `/chess/*` (proxy `app/api/chess/[[...path]]`), own
+**`chess.db`** (`infrastructure/db/chess_schema.sql`, created at API startup; `CHESS_DB` overrides the path). Nav home
+between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
+- **Sync**: `step chess_fetch` hourly (`domains/chess/sync.py`, stdlib — runs with plain `python3` on the Mac). A month is
+  complete once read after it ended; the open month is asked with its ETag (304 = free). 10|0 is `time_control = '600'`,
+  never `time_class` (pre-2020 10|0 was "blitz").
+- **Derived on the Pi, never exported** (`derive.py`): `local_date` (that day's `days.timezone_offset`, else Madrid) and
+  sessions (games ≤ 15 min apart: `session_pos`, `gap_s`, `loss_streak`).
+- **Mac → Pi = JSONL rows, never a DB file** (`transfer.py`): `make chess-backfill` / `chess-export` / `chess-push`.
+  Only `IMPORTABLE` tables travel; upsert only, nothing deleted, a row rewritten only if it differs (a second push reports
+  0 changed). Pi-only tables (puzzle state/reviews/flags, reviews, gate_checks, logs, plan, reports) are refused by name.
+  Keys are natural (url, (url, ply), text `run_key`) — never an autoincrement id shared between machines.
+- **Pre-game check** (`gate.py`, `/chess/gate`): reads chess.com when opened; Play / Review first (last game lost, no
+  one-line lesson in `reviews`) / Stop (tilted, 2 losses in a row today, today's games played — Mon–Fri 1, Sat 2, Sun 0 —
+  or bored). Every check is kept with its reason and the game you then started (`played_url`). `GET /chess/gate/pass`
+  answers the iPhone Shortcut ("go" for 3 min after a Play for training). Composure streak = days without a chain (a game
+  straight after 2 losses in a row, or > 3 games in a day), from the plan's first day.
+- Phases D2–D7 (engine, puzzles, reviews, plan/Today, Lichess/insights, Claude) follow SPEC §13. Engine work: nodes-limited
+  profiles, bulk on the Mac, never heavy on the Pi.
+
 ## Key Directories
 
 - `infrastructure/web/` — Next.js frontend

@@ -36,6 +36,7 @@ JOB_MAX_AGE_H = {
     "wellness_sync": 26, "intraday_hr_sync": 26, "compute_load_index": 26, "reflow": 26,
     "garmin_activity_detail_sync": 26, "compute_activity_metrics": 26, "compute_training_load": 26,
     "price_sync": 50, "morning_brief": 30, "garmin_workout_push": 26, "mywhoosh_workout_push": 26,
+    "chess_fetch": 26,
 }
 JOB_LABEL = {
     "garmin_sync": "Garmin sync", "overland_process": "GPS processing", "trip_detection": "Trip detection",
@@ -45,6 +46,7 @@ JOB_LABEL = {
     "compute_training_load": "Fitness / form", "price_sync": "Portfolio prices", "morning_brief": "Morning brief",
     "garmin_workout_push": "Workouts → Garmin", "mywhoosh_workout_push": "Workouts → MyWhoosh", "metar": "METARs", "runways": "Landing runways", "life_review": "Weekly review", "plan_executor": "Investment plans",
     "compute_correlations": "Correlations", "roster_tag_sync": "Roster tags", "strava_sync": "Strava", "planned_trips": "Planned trips",
+    "chess_fetch": "Chess games",
 }
 
 
@@ -186,6 +188,22 @@ def system_status():
                     f"last ping {_ago(h)}")
         finally:
             lcon.close()
+
+    # ── chess (chess.db) ─────────────────────────────────────────────────────
+    from domains.chess.db import db_path as _chess_path
+    ccon = _conn(_chess_path())
+    if ccon is not None:
+        try:
+            if _has(ccon, "rating_snapshots") and _has(ccon, "games"):
+                snap = ccon.execute("SELECT date, rapid FROM rating_snapshots ORDER BY date DESC LIMIT 1").fetchone()
+                last = ccon.execute("SELECT MAX(local_date) FROM games").fetchone()[0]
+                n = _days_since(snap["date"]) if snap else None
+                games = ccon.execute("SELECT COUNT(*) FROM games").fetchone()[0]
+                add("chess", "Chess (chess.com)", "ok" if n is not None and n <= 1 else "warn",
+                    f"{games} games, latest {last or 'none'}"
+                    + (f" · rapid {snap['rapid']} ({snap['date']})" if snap else " · no rating snapshot yet"))
+        finally:
+            ccon.close()
 
     # ── backups + disk ───────────────────────────────────────────────────────
     snaps = sorted(_BACKUPS.glob("*.db*"), key=lambda p: p.stat().st_mtime, reverse=True) if _BACKUPS.exists() else []

@@ -51,6 +51,7 @@ from infrastructure.api.routers import ask as ask_module
 from infrastructure.api.routers import travel as travel_module
 from infrastructure.api.routers import statements as statements_module
 from infrastructure.api.routers import vehicles as vehicles_module
+from infrastructure.api.routers import chess as chess_module
 
 VERSION = "0.1.0"
 ROOT = Path(__file__).parents[2]
@@ -130,6 +131,7 @@ def set_timezone(body: TimezoneIn):
 
 app.include_router(days.router)
 app.include_router(system_module.router)
+app.include_router(chess_module.router)
 app.include_router(insights.router)
 app.include_router(questionnaire.router)
 app.include_router(locations.router)
@@ -317,6 +319,12 @@ def _run_migrations() -> None:
     # money.db: all CREATE ... IF NOT EXISTS (receipts tables etc.) — idempotent
     from domains.money.money_db import init_money_db as _init_money_db
     _init_money_db()
+    # chess.db: CREATE ... IF NOT EXISTS + the two accounts — idempotent
+    try:
+        from domains.chess.db import init_chess_db as _init_chess_db
+        _init_chess_db()
+    except Exception as e:                       # noqa: BLE001 — never block the API on it
+        print(f"[startup] chess.db init failed: {e}")
     # vehicle routes: days not read yet by the current reader (routes.READER) — off the request path
     import threading as _threading
     from domains.vehicles.routes import refresh_in_background as _vehicle_refresh

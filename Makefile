@@ -8,7 +8,7 @@ VENV  := $(ROOT)/.venv
 PY    := $(VENV)/bin/python
 WEB   := $(ROOT)/infrastructure/web
 
-.PHONY: setup db-init money-db-init sync-garmin sync-garmin-full sync-strava sync-strava-full strava-auth import-tracks geocode-tracks aviation-init import-full-csv import-aerolink api web dev prod kill cron-install cron-remove verify backup backup-cron-install backup-pull backup-pull-install backup-pull-remove storage-report clean-pyc deploy deploy-api deploy-deps _ship-code _health test help coll-device
+.PHONY: setup db-init money-db-init sync-garmin sync-garmin-full sync-strava sync-strava-full strava-auth import-tracks geocode-tracks aviation-init import-full-csv import-aerolink api web dev prod kill cron-install cron-remove verify backup backup-cron-install backup-pull backup-pull-install backup-pull-remove storage-report clean-pyc deploy deploy-api deploy-deps _ship-code _health test help coll-device chess-backfill chess-export chess-push
 
 PI_HOST ?= pi@daybook-pi
 PI_DIR  ?= ~/daybook
@@ -314,6 +314,26 @@ _health:
 # tests that need FastAPI skip themselves when it isn't installed.
 test:
 	python3 -m unittest discover -s tests -t . -v
+
+# ── Chess ─────────────────────────────────────────────────────────────────────
+# Heavy chess work runs on the Mac and reaches the Pi as rows, never as a DB file (the Pi is the
+# source of truth). The Mac's own chess.db is infrastructure/db/chess.db (never synced — *.db).
+#   make chess-backfill   every chess.com month again, into the Mac's chess.db (stdlib python3)
+#   make chess-export     JSONL per importable table → data/chess_export/
+#   make chess-push       export, copy to the Pi, upsert there (deploy the code first; re-running changes nothing)
+CHESS_EXPORT := $(ROOT)/data/chess_export
+
+chess-backfill:
+	python3 -m domains.chess.sync --full
+
+chess-export:
+	rm -rf $(CHESS_EXPORT)
+	python3 -m domains.chess.transfer export --out $(CHESS_EXPORT)
+
+chess-push: chess-export
+	$(SSH) $(PI_HOST) "mkdir -p $(PI_DIR)/data/chess_import && rm -f $(PI_DIR)/data/chess_import/*.jsonl"
+	rsync -az --partial --timeout=120 -e "$(SSH)" $(CHESS_EXPORT)/ $(PI_HOST):$(PI_DIR)/data/chess_import/
+	$(SSH) $(PI_HOST) "cd $(PI_DIR) && .venv/bin/python -m domains.chess.transfer import data/chess_import"
 
 # ── Coll ──────────────────────────────────────────────────────────────────────
 # Pretend to be Coll against the Pi: sync, download + check packs, upload rides
