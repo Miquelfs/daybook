@@ -300,7 +300,7 @@ _ship-code:
 
 _health:
 	@echo "==> [5/5] Health check ..."
-	@ok=0; for i in $$(seq 1 20); do \
+	@ok=0; for i in $$(seq 1 40); do \
 	  if $(SSH) $(PI_HOST) "curl -fsS -m 5 -o /dev/null http://localhost:8000/system/status && curl -fsS -m 15 -o /dev/null http://localhost:3000/" 2>/dev/null; then ok=1; break; fi; \
 	  sleep 3; \
 	done; \
