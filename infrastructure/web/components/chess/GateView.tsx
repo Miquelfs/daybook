@@ -30,6 +30,7 @@ export function GateView() {
     try {
       setCheck(await fn());
       qc.invalidateQueries({ queryKey: ["chess-gate-stats"] });
+      qc.invalidateQueries({ queryKey: ["chess-today"] });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {

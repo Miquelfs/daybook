@@ -161,7 +161,10 @@ export function PuzzleTrainer() {
     setSolved({ correct, uci });
     if (!p.retry) {
       chessApi.answer(p.id, { correct, hint, answer_uci: uci, seconds: (performance.now() - started.current) / 1000, device: device() })
-        .then(() => qc.invalidateQueries({ queryKey: ["chess-puzzle-stats"] })).catch(() => {});
+        .then(() => {
+          qc.invalidateQueries({ queryKey: ["chess-puzzle-stats"] });
+          qc.invalidateQueries({ queryKey: ["chess-today"] });
+        }).catch(() => {});
       if (!correct) setQueue((q) => [...q, { ...p, retry: true, repeats: p.repeats + (uci === p.played_uci ? 1 : 0) }]);
     }
     const best = sanOf(p.fen, p.solution[0]);

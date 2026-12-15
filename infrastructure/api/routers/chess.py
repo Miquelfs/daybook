@@ -101,10 +101,27 @@ class TickIn(BaseModel):
     done: bool = True
 
 
+_chesscom_read: dict[str, float] = {}
+
+
+def _chesscom_now(con: sqlite3.Connection, min_gap_s: int = 120) -> None:
+    """The open month from chess.com (one ETag request), at most every `min_gap_s`."""
+    import time
+    if time.time() - _chesscom_read.get("at", 0) < min_gap_s:
+        return
+    _chesscom_read["at"] = time.time()
+    try:
+        from domains.chess.sync import quick
+        quick(con)
+    except Exception as e:  # noqa: BLE001 — chess.com down: the hourly sync catches up
+        print(f"[chess] chess.com refresh failed: {e}")
+
+
 @router.get("/today")
 def today_list(con: DB):
-    """The day's checklist + training streak (pulls Lichess first, at most every 90 s)."""
+    """The day's checklist + training streak (reads chess.com and Lichess first, throttled)."""
     from domains.chess import today
+    _chesscom_now(con)
     _lichess_now(con)
     return today.checklist(con)
 

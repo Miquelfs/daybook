@@ -12,7 +12,7 @@ import { LaneHeader, LaneLink } from "@/components/day/Lane";
 import { chessApi, type ChecklistItem, type ChessToday as Today } from "@/lib/chess-api";
 
 export function useChessToday() {
-  return useQuery({ queryKey: ["chess-today"], queryFn: chessApi.today, staleTime: 60_000, refetchOnWindowFocus: true });
+  return useQuery({ queryKey: ["chess-today"], queryFn: chessApi.today, staleTime: 15_000, refetchOnWindowFocus: true });
 }
 
 function ItemLink({ i, children }: { i: ChecklistItem; children: React.ReactNode }) {
