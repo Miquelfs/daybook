@@ -97,7 +97,8 @@ def day(con: sqlite3.Connection, d: date, today: date | None = None) -> dict:
         items.append({"key": "games", "label": f"{budget} game{'s' if budget > 1 else ''} of 10|0",
                       "done": n >= budget,
                       "detail": f"{n} of {budget}" + (" · over" if n > budget else ""),
-                      "over": n > budget, "href": "/chess/gate"})
+                      "over": n > budget,
+                      "href": f"/chess/games/{games[-1]['url'].rstrip('/').rsplit('/', 1)[-1]}" if games else "/chess/gate"})
         losses = [g for g in games if g["result"] == "loss"]
         missing = [{"url": g["url"], "opp_name": g["opp_name"]} for g in losses if not g["lesson"]]
         items.append({"key": "lessons", "label": "One line on each loss",

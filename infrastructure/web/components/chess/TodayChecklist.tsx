@@ -39,7 +39,8 @@ function Lesson({ url, opp }: { url: string; opp: string | null }) {
   return (
     <div className="mt-2 space-y-1.5">
       <p className="text-xs text-[#71717A]">
-        Lost vs {opp ?? "your opponent"}: where did it turn? <a href={url} target="_blank" rel="noreferrer" className="underline hover:text-[#A1A1AA]">Game ↗</a>
+        Lost vs {opp ?? "your opponent"}: where did it turn?{" "}
+        <Link href={`/chess/games/${url.replace(/\/$/, "").split("/").pop()}`} className="underline hover:text-[#A1A1AA]">Replay it</Link>
       </p>
       <div className="flex gap-2">
         <input value={text} onChange={(e) => setText(e.target.value)} maxLength={500} onKeyDown={(e) => e.key === "Enter" && save()}

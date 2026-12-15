@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Empty, Hero, PageHeader, Panel, Pill, Skeleton, Stat, Stats } from "@/components/ui/kit";
 import { chessApi, type GateCheck, type GateReason } from "@/lib/chess-api";
@@ -97,7 +98,7 @@ export function GateView() {
             <Panel className="p-4 space-y-3">
               <p className="text-sm">Where did the game vs {last.opp_name ?? "your opponent"} turn?</p>
               <p className="text-xs text-[#71717A]">One line, before any engine: the move, and what you didn&apos;t look at.
-                {" "}<a href={last.url} target="_blank" rel="noreferrer" className="underline hover:text-[#A1A1AA]">Open the game ↗</a></p>
+                {" "}<Link href={`/chess/games/${last.url.replace(/\/$/, "").split("/").pop()}`} className="underline hover:text-[#A1A1AA]">Replay it on the board</Link></p>
               <textarea value={lesson} onChange={(e) => setLesson(e.target.value)} rows={2} maxLength={500}
                         placeholder="Hung the knight on f6 after …Qh4 — didn't check her diagonals"
                         className="w-full bg-[#18181B] border border-[#27272A] rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#F59E0B]" />

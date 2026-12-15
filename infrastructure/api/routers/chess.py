@@ -3,6 +3,9 @@ Chess — the road to 2000 rapid (10|0) in 2027 (domains/chess, its own chess.db
 
   GET  /chess/summary              rating vs milestone, process numbers, chains, composure, recent games
   GET  /chess/games                games list (?limit, offset, ten=1 for rated 10|0 only)
+  POST /chess/sync                 chess.com now (the Sync button) → the newest game
+  GET  /chess/games/{id}/review    one game: moves + evals, key moments, metrics, lesson, its puzzles
+  POST /chess/games/{id}/analyse   Stockfish on that game now (own process), progress in the review
   POST /chess/gate                 the pre-game check: reads chess.com now, returns Play / Review / Stop
   POST /chess/gate/{id}/reason     why you're playing: training / bored / tilted → the verdict again
   GET  /chess/gate/pass            "go" | "check" — for the iPhone Shortcut on opening chess.com
@@ -73,6 +76,45 @@ def summary(con: DB):
 @router.get("/games")
 def games(con: DB, limit: int = 50, offset: int = 0, ten: int = 0):
     return chess_summary.recent_games(con, min(max(limit, 1), 200), max(offset, 0), bool(ten))
+
+
+@router.post("/sync")
+def sync_now(con: DB):
+    """The Sync button: chess.com's open month right now → the newest game."""
+    import time
+    from domains.chess.sync import quick
+    try:
+        out = quick(con)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"chess.com didn't answer: {e}")
+    _chesscom_read["at"] = time.time()
+    latest = chess_summary.recent_games(con, 1)
+    return {"changed": (out or {}).get("changed", 0), "latest": latest[0] if latest else None}
+
+
+@router.get("/games/{gid}/review")
+def game_review(gid: str, con: DB):
+    from domains.chess import review
+    r = review.review(con, gid)
+    if r is None:
+        raise HTTPException(404, "no such game — try Sync")
+    return r
+
+
+@router.post("/games/{gid}/analyse")
+def game_analyse(gid: str, con: DB):
+    """Stockfish on this one game now, in its own process (a few minutes on the Pi); poll the review."""
+    from domains.chess import review
+    from domains.chess.analysis.engine import NoEngine, engine_path
+    g = review.find(con, gid)
+    if g is None:
+        raise HTTPException(404, "no such game")
+    try:
+        engine_path()
+    except NoEngine as e:
+        raise HTTPException(503, str(e))
+    from domains.chess.analysis.job import start
+    return start(g["url"])
 
 
 @router.post("/gate")

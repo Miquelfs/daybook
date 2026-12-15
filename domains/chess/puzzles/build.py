@@ -53,15 +53,15 @@ def themes_of(m: dict, kind: str, best_mate: int | None) -> list[str]:
     return out
 
 
-def candidates(con: sqlite3.Connection, since: str = PUZZLES_SINCE) -> list[dict]:
+def candidates(con: sqlite3.Connection, since: str = PUZZLES_SINCE, url: str | None = None) -> list[dict]:
     rows = con.execute("""
         SELECT m.*, g.pgn, g.my_color, g.local_date AS game_date
         FROM moves m JOIN games g USING (url)
-        WHERE m.run_key LIKE 'metrics·%' AND g.local_date >= ?
+        WHERE m.run_key LIKE 'metrics·%' AND (g.local_date >= ? OR g.url = ?) AND (? IS NULL OR g.url = ?)
           AND (m.label IN ('mistake', 'blunder') OR (m.cp_before >= 9000 AND m.cp_after < 9000))
           AND NOT EXISTS (SELECT 1 FROM puzzle_candidates_done d WHERE d.url = m.url AND d.ply = m.ply)
         GROUP BY m.url, m.ply
-        ORDER BY g.end_time DESC, m.ply""", (since,)).fetchall()
+        ORDER BY g.end_time DESC, m.ply""", (since, url, url, url)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -127,9 +127,9 @@ def store(con: sqlite3.Connection, puzzle: dict | None, done: dict) -> None:
 
 
 def run(con: sqlite3.Connection, workers: int = 1, minutes: float | None = 5, since: str = PUZZLES_SINCE,
-        quiet: bool = False) -> dict:
+        quiet: bool = False, url: str | None = None) -> dict:
     init(con)
-    cands = candidates(con, since)
+    cands = candidates(con, since, url)
     if not cands:
         return {"candidates": 0, "kept": 0, "left": 0}
     probe = Engine(profile=PUZZLE)

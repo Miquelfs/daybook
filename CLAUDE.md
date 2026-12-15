@@ -284,7 +284,14 @@ between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
 - **Lichess (D6)** `domains/chess/sources/lichess.py`: `LICHESS_TOKEN` (scope puzzle:read) in the Pi's `.env` (not synced).
   `GET /api/puzzle/activity` → `lichess_puzzle_activity` (themes, local day) + puzzle rating → `rating_snapshots`;
   hourly `step chess_lichess` (also stores today's checklist), and pulled on opening /chess/today and the gate (≤ every 90 s).
-- Phases D4, D5's weekly report, D6's insights and D7 (Claude) follow SPEC §13. Engine work stays bulk on the Mac.
+- **Pages**: tabs Today (`/chess`: rating vs the plan's path — Quarter / To 2000 —, the checklist, your games with Sync) ·
+  Progress (`/chess/progress`: blunders/punish/clock against the checkpoint, the tick = where the plan expects you today;
+  habits, one-more-game cost, chains, gate) · Puzzles. **Game review** `/chess/games/{chess.com id}` (`domains/chess/review.py`):
+  replay, expected-score curve from the moves' cp_before/cp_after, key moments (red = played, green = better, `explain.why`),
+  time per move, its puzzles. After a loss the engine stays folded until the lesson line is written (or skipped).
+  **Analyse now** (`POST /chess/games/{id}/analyse`) runs `python -m domains.chess.analysis.job <url>` in its own process
+  (never in the API), any time control, then that game's puzzles; status in `data/chess_jobs/*.json`, polled by the page.
+- Still to come (SPEC §13): the weekly report, D6's health insights, D7 (Claude reviews). Engine bulk stays on the Mac.
 
 ## Key Directories
 

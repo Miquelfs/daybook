@@ -10,6 +10,7 @@ export type ChessGame = {
   opp_rating: number | null; opp_name: string | null; result: ChessResult; how: string | null;
   opening: string | null; n_moves: number | null; my_clock_end: number | null; duration_s: number | null;
   session_pos: number | null; loss_streak: number | null;
+  id: string; blunders?: number | null; mistakes?: number | null; has_lesson?: boolean;
 };
 
 export type ChainRow = { key: "first" | "after_win" | "after_1_loss" | "after_2_losses"; games: number; score: number | null };
@@ -47,12 +48,12 @@ export type ChessSummary = {
 // D2 — process metrics from the engine (blunders/game etc.), last 30 analysed 10|0 games vs the 30 before.
 export type ProcessAgg = {
   games: number; blunders?: number; mistakes?: number; punish?: number | null; missed_mates?: number;
-  fast_blunders?: number; decisive_losses?: number | null;
+  fast_blunders?: number; decisive_losses?: number | null; clock?: number | null;
 };
 export type Checkpoint = { date: string; rating: number; blunders: number; clock: number; punish: number };
 export type ChessProcess = {
   recent: ProcessAgg; before: ProcessAgg; series: (ProcessAgg & { week: string })[];
-  flags: Record<string, number>; target: Checkpoint; analysed: number; backlog: number;
+  flags: Record<string, number>; target: Checkpoint; baseline: Checkpoint; analysed: number; backlog: number;
 };
 
 // D3 — puzzles from my own games.
@@ -74,6 +75,35 @@ export type PuzzleStats = {
   week_reviews: number; week_correct: number; week_repeated_game_move: number; done_today: number;
 };
 export type AnswerResult = { box: number; due: string; lapses: number; leech: boolean; repeated_game_move: boolean };
+
+// D4 — one game's review page.
+export type ReviewMove = {
+  ply: number; move_no: number; fen: string; played_san: string; played_uci: string; best_uci: string | null;
+  best_line: string | null; reply_line: string | null; cp_before: number; cp_after: number; wc_loss: number;
+  label: "ok" | "inaccuracy" | "mistake" | "blunder"; phase: string; clock_left: number | null; think_time: number | null;
+  opp_blundered: number; punished: number;
+};
+export type Moment = {
+  ply: number; kind: "blunder" | "mistake" | "punished" | "missed"; move_no: number; san: string; best: string | null;
+  loss?: number; think: number | null; before: number | null; after: number | null;
+};
+export type AnalyseJob = {
+  state: "running" | "done" | "failed"; stage: "engine" | "puzzles"; done: number; total: number;
+  started: string; finished?: string; error?: string; puzzles?: { candidates: number; kept: number };
+};
+export type GameReview = {
+  id: string; analysed: boolean; run_key: string | null;
+  game: ChessGame & { pgn: string };
+  moves: ReviewMove[]; curve: { ply: number; score: number }[]; moments: Moment[];
+  metrics: {
+    blunders: number; mistakes: number; inaccuracies: number; decisive_blunder_ply: number | null; opp_blunders: number;
+    punished: number; missed_mates: number; avg_think_mid: number | null; fast_blunders: number;
+    rule_flags: Record<string, number | string[]>;
+  } | null;
+  lesson: string | null;
+  puzzles: { id: number; ply: number; move_no: number; kind: PuzzleKind; played_san: string; box: number | null; due: string | null; lapses: number }[];
+  job: AnalyseJob | null; prev: string | null; next: string | null;
+};
 
 export type GateVerdict = "play" | "review" | "train" | "stop";
 
@@ -136,6 +166,9 @@ export const chessApi = {
   setReason: (id: number, reason: GateReason) => send<GateCheck>(`/gate/${id}/reason`, { reason }),
   saveLesson: (url: string, lesson: string) => send<{ ok: boolean }>("/reviews", { url, lesson }),
   today: () => get<ChessToday>("/today"),
+  sync: () => send<{ changed: number; latest: ChessGame | null }>("/sync"),
+  review: (id: string) => get<GameReview>(`/games/${id}/review`),
+  analyse: (id: string) => send<AnalyseJob>(`/games/${id}/analyse`),
   tick: (item: string, done: boolean) => send<ChessToday>("/today/tick", { item, done }),
   puzzleQueue: () => get<Puzzle[]>("/puzzles/queue"),
   puzzleStats: () => get<PuzzleStats>("/puzzles/stats"),

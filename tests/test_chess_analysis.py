@@ -245,6 +245,62 @@ class TransferPuzzleTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_CHESS, "python-chess not installed")
+@unittest.skipUnless(HAVE_CHESS, "python-chess not installed")
+class ReviewTest(unittest.TestCase):
+    """The review page's data: curve over every position, key moments, the single-game filter, job status."""
+
+    def setUp(self):
+        from domains.chess.analysis.games import analyse_game
+        from domains.chess.analysis.run import store
+        self.con = connect(":memory:")
+        init(self.con)
+        cps = {0: 30, 1: -30, 2: 40, 3: 400, 4: 350, 5: -350, 6: 0}
+        clocks = [598, 598, 597, 597, 596, 596, 595]
+        self.url = "https://www.chess.com/game/live/42"
+        pg = pgn_with_clocks("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5", clocks)
+        self.con.execute("""INSERT INTO games (url, account, end_time, pgn, my_color, result, time_control, time_class,
+                            rules, rated, n_moves, local_date) VALUES (?, 'miqf', 1, ?, 'white', 'loss', '600', 'rapid',
+                            'chess', 1, 4, '2026-12-15')""", (self.url, pg))
+        self.game = {"url": self.url, "pgn": pg, "my_color": "white", "time_control": "600", "result": "loss",
+                     "my_clock_end": 400}
+        rows, m = analyse_game(stub(cps), self.game, "metrics·t·100k")
+        self.pending_before = __import__("domains.chess.analysis.run", fromlist=["pending"]).pending(self.con, url=self.url)
+        store(self.con, rows, m)
+
+    def test_review_curve_and_moments(self):
+        from domains.chess import review
+        r = review.review(self.con, "42")
+        self.assertTrue(r["analysed"])
+        self.assertEqual([p["ply"] for p in r["curve"]], list(range(0, 8)))      # every position up to my last move
+        self.assertEqual(r["curve"][0]["score"], review.score(30))
+        kinds = [(m["ply"], m["kind"]) for m in r["moments"]]
+        self.assertIn((3, "blunder"), kinds)
+        self.assertIn((5, "punished"), kinds)
+        self.assertIsNone(review.review(self.con, "nope"))
+
+    def test_single_game_pending_ignores_time_control(self):
+        from domains.chess.analysis.run import pending
+        self.assertEqual(len(self.pending_before), 1)
+        self.assertEqual(pending(self.con, url=self.url), [])                  # analysed now
+
+    def test_job_status(self):
+        import os
+        import time
+        from unittest import mock
+        from domains.chess.analysis import job
+        d = tmpdir()
+        with mock.patch.dict(os.environ, {"CHESS_DB": str(d / "chess.db")}):
+            self.assertIsNone(job.read_status(self.url))
+            job._write(self.url, {"state": "running", "pid": None, "asked": time.time()})
+            self.assertEqual(job.read_status(self.url)["state"], "running")          # just asked: still starting
+            job._write(self.url, {"state": "running", "pid": None, "asked": time.time() - 60})
+            self.assertEqual(job.read_status(self.url)["state"], "failed")
+            job._write(self.url, {"state": "running", "pid": os.getpid()})
+            self.assertEqual(job.read_status(self.url)["state"], "running")          # alive
+            job._write(self.url, {"state": "running", "pid": 2 ** 22 + 12345})
+            self.assertEqual(job.read_status(self.url)["state"], "failed")           # gone
+
+
 class EngineWatchdogTest(unittest.TestCase):
     def test_silent_engine_is_restarted_then_skipped(self):
         from domains.chess.analysis import engine as E

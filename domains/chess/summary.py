@@ -18,7 +18,7 @@ from pathlib import Path
 from statistics import median
 
 from domains.chess.db import DAYBOOK_PATH
-from domains.chess.plan import MAX_GAMES_A_DAY, MILESTONES, PLAN_START, next_checkpoint, next_milestone, theme_of_week
+from domains.chess.plan import MAX_GAMES_A_DAY, MILESTONES, PLAN_START, CHECKPOINTS, next_checkpoint, next_milestone, theme_of_week
 
 LIVE = "time_class != 'daily' AND duration_s IS NOT NULL"
 TEN = "time_control = '600' AND rules = 'chess' AND rated = 1"
@@ -185,7 +185,7 @@ def screen_swap(con: sqlite3.Connection, today: date, daybook: Path | str | None
 
 # ── Process numbers (D2): from the Stockfish metrics run of each rated 10|0 game ───────────────────────
 
-METRICS_SQL = f"""SELECT g.url, g.local_date, g.result, g.session_pos, g.loss_streak, m.blunders, m.mistakes,
+METRICS_SQL = f"""SELECT g.url, g.local_date, g.result, g.session_pos, g.loss_streak, g.my_clock_end, m.blunders, m.mistakes,
     m.opp_blunders, m.punished, m.missed_mates, m.fast_blunders, m.decisive_blunder_ply, m.rule_flags
     FROM games g JOIN game_metrics m ON m.url = g.url AND m.run_key = (
         SELECT MIN(run_key) FROM game_metrics x WHERE x.url = g.url AND x.run_key LIKE 'metrics·%')
@@ -206,7 +206,17 @@ def _agg(rows) -> dict:
         "missed_mates": round(sum(r["missed_mates"] for r in rows) / n, 2),
         "fast_blunders": round(sum(r["fast_blunders"] for r in rows) / n, 2),
         "decisive_losses": round(sum(1 for r in losses if r["decisive_blunder_ply"]) / len(losses), 3) if losses else None,
+        "clock": _median_min([r["my_clock_end"] for r in losses if r["my_clock_end"] is not None]),
     }
+
+
+def _median_min(secs: list[float]) -> float | None:
+    """Median clock left, in minutes."""
+    if not secs:
+        return None
+    s = sorted(secs)
+    mid = len(s) // 2
+    return round((s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2) / 60, 1)
 
 
 def process(con: sqlite3.Connection, today: date, last_n: int = 30) -> dict:
@@ -231,7 +241,7 @@ def process(con: sqlite3.Connection, today: date, last_n: int = 30) -> dict:
                           f"AND NOT EXISTS (SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%')",
                           (acc, ANALYSE_SINCE)).fetchone()[0]
     return {"recent": _agg(recent), "before": _agg(prev), "series": series, "flags": flags,
-            "target": next_checkpoint(today), "analysed": len(rows), "backlog": backlog}
+            "target": next_checkpoint(today), "baseline": CHECKPOINTS[0], "analysed": len(rows), "backlog": backlog}
 
 
 def by_session(con: sqlite3.Connection, last_n: int = 1000) -> list[dict]:
@@ -251,14 +261,30 @@ def game_row(r: sqlite3.Row) -> dict:
     keys = ["url", "local_date", "start_utc", "time_class", "time_control", "rated", "my_color", "my_rating",
             "opp_rating", "opp_name", "result", "how", "opening", "n_moves", "my_clock_end", "duration_s",
             "session_pos", "loss_streak"]
-    return {k: r[k] for k in keys}
+    out = {k: r[k] for k in keys}
+    out["id"] = out["url"].rstrip("/").rsplit("/", 1)[-1]
+    return out
 
 
 def recent_games(con: sqlite3.Connection, limit: int = 30, offset: int = 0, ten_only: bool = False) -> list[dict]:
     where = f"WHERE account = ? {'AND ' + TEN if ten_only else ''}"
     rows = con.execute(f"SELECT * FROM games {where} ORDER BY end_time DESC LIMIT ? OFFSET ?",
                        (current_account(con), limit, offset)).fetchall()
-    return [game_row(r) for r in rows]
+    out = [game_row(r) for r in rows]
+    if out:   # what the engine found in each (its first metrics run)
+        q = ",".join("?" * len(out))
+        found = {m["url"]: m for m in con.execute(
+            f"""SELECT url, blunders, mistakes FROM game_metrics m WHERE url IN ({q}) AND run_key = (
+                 SELECT MIN(run_key) FROM game_metrics x WHERE x.url = m.url AND x.run_key LIKE 'metrics·%')""",
+            [g["url"] for g in out])}
+        lessons = {r["url"] for r in con.execute(
+            f"SELECT url FROM reviews WHERE url IN ({q}) AND lesson IS NOT NULL", [g["url"] for g in out])}
+        for g in out:
+            m = found.get(g["url"])
+            g["blunders"] = m["blunders"] if m else None
+            g["mistakes"] = m["mistakes"] if m else None
+            g["has_lesson"] = g["url"] in lessons
+    return out
 
 
 def summary(con: sqlite3.Connection, today: date | None = None, daybook=DAYBOOK_PATH) -> dict:

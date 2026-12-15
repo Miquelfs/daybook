@@ -23,8 +23,14 @@ ANALYSE_SINCE = "2026-12-01"   # the plan era (from Dec 2026); older games aren'
 GAME_COLS = "url, pgn, my_color, time_control, result, my_clock_end"
 
 
-def pending(con: sqlite3.Connection, limit: int | None = None, since: str | None = None) -> list[dict]:
-    """Newest first, so the nightly cap always covers the latest games."""
+def pending(con: sqlite3.Connection, limit: int | None = None, since: str | None = None,
+            url: str | None = None) -> list[dict]:
+    """Newest first, so the nightly cap always covers the latest games. `url`: just that game, any time
+    control (the review page's "Analyse now")."""
+    if url:
+        return [dict(r) for r in con.execute(
+            f"SELECT {GAME_COLS} FROM games g WHERE url = ? AND pgn IS NOT NULL AND n_moves > 0 AND NOT EXISTS "
+            f"(SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%')", (url,))]
     sql = (f"SELECT {GAME_COLS} FROM games g WHERE {TEN} AND n_moves > 0 AND pgn IS NOT NULL "
            f"AND COALESCE(local_date, date(end_time, 'unixepoch')) >= ? AND NOT EXISTS "
            f"(SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%') ORDER BY end_time DESC")
@@ -39,9 +45,15 @@ def store(con: sqlite3.Connection, rows: list[dict], metrics: dict) -> None:
     con.commit()
 
 
-def _analyse(eng: Engine, game: dict, run_key: str):
+def _analyse(eng: Engine, game: dict, run_key: str, on_position=None):
     from domains.chess.analysis.games import analyse_game
-    return analyse_game(lambda b: eng.analyse(b, METRICS), game, run_key)
+
+    def evaluate(b):
+        out = eng.analyse(b, METRICS)
+        if on_position:
+            on_position()
+        return out
+    return analyse_game(evaluate, game, run_key)
 
 
 def run(con: sqlite3.Connection, workers: int = 1, minutes: float | None = 12, limit: int | None = None,

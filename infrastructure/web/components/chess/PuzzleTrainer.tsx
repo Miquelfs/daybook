@@ -11,6 +11,7 @@ import { Chess, type Square } from "chess.js";
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight } from "lucide-react";
 import { Block, Chip, Empty, PageHeader, Panel, Skeleton, Stat, Stats } from "@/components/ui/kit";
 import { Board, type BoardShape } from "@/components/chess/Board";
+import { ChessTabs } from "@/components/chess/ChessTabs";
 import { browserEngine, type EngineMove } from "@/lib/stockfish";
 import { chessApi, pct, type Fact, type Puzzle, type PuzzleKind } from "@/lib/chess-api";
 
@@ -233,7 +234,8 @@ export function PuzzleTrainer() {
   };
 
   // ── render ──
-  const header = <PageHeader back={{ href: "/chess", label: "Chess" }} title="Puzzles" subtitle="From your own games · spaced repetition" />;
+  const header = <PageHeader back={{ href: "/", label: "Today" }} title="Chess" subtitle="Puzzles from your own games · spaced repetition"
+                             tabs={<ChessTabs active="/chess/puzzles" />} />;
   if (isLoading) return <>{header}<Skeleton h={420} /></>;
   if (error) return <>{header}<Empty>Puzzles aren&apos;t answering ({String(error)}).</Empty></>;
 
