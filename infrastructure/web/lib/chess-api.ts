@@ -73,6 +73,7 @@ export type Puzzle = {
 export type PuzzleStats = {
   total: number; seen: number; mastered: number; due: number; new_today: number; leeches: number;
   week_reviews: number; week_correct: number; week_repeated_game_move: number; done_today: number;
+  left_today: number; daily_max: number; due_all: number;
 };
 export type AnswerResult = { box: number; due: string; lapses: number; leech: boolean; repeated_game_move: boolean };
 
@@ -117,6 +118,7 @@ export type ChessToday = {
   date: string; theme: { key: string; label: string; url: string }; items: ChecklistItem[]; done: boolean; count: number;
   streak: { current: number; best: number; days: number; done: number; missed: string[] };
   connected: boolean;
+  minutes: { lichess: number; puzzles: number; games: number; total: number; plan: number };
 };
 export type GateReason = "training" | "bored" | "tilted";
 

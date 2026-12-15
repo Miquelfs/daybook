@@ -96,8 +96,11 @@ function device(): string {
 
 export function PuzzleTrainer() {
   const qc = useQueryClient();
+  // Read fresh on every visit: answered puzzles have moved to a later day, so this is only what's left.
+  // Never refetched mid-session (that would reshuffle the board under you).
   const { data: loaded, isLoading, error } = useQuery({ queryKey: ["chess-puzzle-queue"], queryFn: chessApi.puzzleQueue,
-                                                       staleTime: Infinity, refetchOnWindowFocus: false });
+                                                       staleTime: Infinity, gcTime: 0, refetchOnMount: "always",
+                                                       refetchOnWindowFocus: false });
   const { data: stats } = useQuery({ queryKey: ["chess-puzzle-stats"], queryFn: chessApi.puzzleStats, staleTime: 30_000 });
 
   const [queue, setQueue] = useState<Item[]>([]);
@@ -245,8 +248,12 @@ export function PuzzleTrainer() {
         {header}
         <div className="space-y-8">
           <Panel className="p-5">
-            <p className="text-sm">{queue.length ? "Done for today." : "Nothing due today."}</p>
-            <p className="text-xs text-[#71717A] mt-1">Wrong answers come back tomorrow; right ones in 3, 7, 14, 30, then 90 days.</p>
+            <p className="text-sm">{queue.length || stats?.done_today ? "Done for today." : "Nothing due today."}</p>
+            <p className="text-xs text-[#71717A] mt-1">
+              {stats?.done_today ? `${stats.done_today} puzzles today (at most ${stats.daily_max} a day). ` : ""}
+              Wrong answers come back tomorrow; right ones in 3, 7, 14, 30, then 90 days.
+              {stats && stats.due_all > stats.due ? ` ${stats.due_all - stats.due} more are due — they wait for tomorrow.` : ""}
+            </p>
           </Panel>
           {stats && (
             <Stats cols={4}>

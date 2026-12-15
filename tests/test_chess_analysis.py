@@ -190,6 +190,25 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(len(s.queue(con, self.D)), s.NEW_PER_DAY - 3)
         self.assertEqual(len([p for p in s.queue(con, date(2026, 12, 17)) if p["box"] == 0]), 3)
 
+    def test_daily_max_and_a_finished_day_stays_finished(self):
+        from datetime import timedelta
+        from domains.chess.puzzles import schedule as s
+        con = puzzle_db(40)
+        old = date(2026, 12, 1)
+        for pid in range(1, 26):                                 # 25 puzzles wrong long ago → all due today
+            s.answer(con, pid, False, today=old)
+        q = s.queue(con, self.D)
+        self.assertEqual(len(q), s.DAILY_MAX)                    # due first, capped; no room for new
+        self.assertTrue(all(p["box"] == 0 for p in q))
+        self.assertEqual(s.left_today(con, self.D), s.DAILY_MAX)
+        for p in q:
+            s.answer(con, p["id"], True, today=self.D)
+        self.assertEqual(s.queue(con, self.D), [])               # done: asking again gives nothing
+        self.assertEqual(s.left_today(con, self.D), 0)
+        st = s.stats(con, self.D)
+        self.assertEqual((st["due"], st["due_all"], st["left_today"]), (0, 5, 0))   # 5 wait for tomorrow
+        self.assertEqual(len(s.queue(con, self.D + timedelta(days=1))), 5 + s.NEW_PER_DAY)
+
     def test_flag_and_explanation_round_trip(self):
         from domains.chess.puzzles import schedule as s
         con = puzzle_db()

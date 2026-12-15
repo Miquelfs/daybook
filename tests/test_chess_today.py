@@ -100,6 +100,12 @@ class ChecklistTest(unittest.TestCase):
         gate.save_lesson(self.con, "g1", "Hung the knight on f6")
         self.assertTrue(today.day(self.con, WED, WED)["done"])
 
+    def test_minutes_of_chess_today(self):
+        self.lichess([entry("a", "2026-12-16 08:00"), entry("b", "2026-12-16 08:02")])
+        self.add("g1", "2026-12-16 09:00", "win")                      # a 10-minute game
+        m = today.minutes(self.con, WED)
+        self.assertEqual((m["lichess"], m["games"], m["total"], m["plan"]), (3, 10, 13, 60))
+
     def test_minutes_cap_the_gaps(self):
         self.lichess([entry("a", "2026-12-16 08:00"), entry("b", "2026-12-16 08:02"), entry("c", "2026-12-16 12:00")])
         lz = today.lichess_day(self.con, "2026-12-16", "hangingPiece")

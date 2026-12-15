@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 
 INTERVALS = [1, 3, 7, 14, 30, 90]
 NEW_PER_DAY = 10
+DAILY_MAX = 20          # puzzles a day in all (due first): more due than this waits for tomorrow
 LEECH_LAPSES = 4
 KIND_ORDER = "CASE p.kind WHEN 'hung_material' THEN 0 WHEN 'missed_punish' THEN 1 WHEN 'missed_mate' THEN 2 ELSE 3 END"
 
@@ -52,11 +53,27 @@ def puzzle_out(con: sqlite3.Connection, r: sqlite3.Row, with_facts: bool = True)
     return d
 
 
+def done_today(con: sqlite3.Connection, today: str) -> int:
+    return con.execute("SELECT COUNT(DISTINCT puzzle_id) FROM puzzle_reviews WHERE substr(reviewed_at, 1, 10) = ?",
+                       (today,)).fetchone()[0]
+
+
+def _room(con: sqlite3.Connection, today_s: str) -> tuple[int, int]:
+    """(due allowed, new allowed) today, within DAILY_MAX and NEW_PER_DAY."""
+    total = max(0, DAILY_MAX - done_today(con, today_s))
+    due = con.execute("""SELECT COUNT(*) FROM puzzle_state s JOIN puzzles p ON p.id = s.puzzle_id
+                         WHERE s.due <= ? AND p.retired = 0""", (today_s,)).fetchone()[0]
+    due_n = min(due, total)
+    return due_n, max(0, min(NEW_PER_DAY - new_seen_today(con, today_s), total - due_n))
+
+
 def queue(con: sqlite3.Connection, today: date | None = None, theme: str | None = None) -> list[dict]:
+    """Today's puzzles still to do: due (oldest first), then new — never more than DAILY_MAX a day in all.
+    Answered ones move to a later day, so asking again only returns what's left."""
     today_s = (today or date.today()).isoformat()
+    due_n, room = _room(con, today_s)
     due = con.execute("""SELECT p.*, s.box, s.lapses, s.due FROM puzzles p JOIN puzzle_state s ON s.puzzle_id = p.id
-                         WHERE s.due <= ? AND p.retired = 0 ORDER BY s.due, s.box""", (today_s,)).fetchall()
-    room = max(0, NEW_PER_DAY - new_seen_today(con, today_s))
+                         WHERE s.due <= ? AND p.retired = 0 ORDER BY s.due, s.box LIMIT ?""", (today_s, due_n)).fetchall()
     mine = THEME_OF.get(theme or "")
     first = "CASE WHEN p.themes LIKE ? THEN 0 ELSE 1 END," if mine else ""
     params = ([f'%"{mine}"%'] if mine else []) + [room]
@@ -69,11 +86,10 @@ def queue(con: sqlite3.Connection, today: date | None = None, theme: str | None 
 def left_today(con: sqlite3.Connection, today: date | None = None) -> int:
     """How long today's queue is (due + the new ones still allowed), without building it."""
     today_s = (today or date.today()).isoformat()
-    due = con.execute("""SELECT COUNT(*) FROM puzzle_state s JOIN puzzles p ON p.id = s.puzzle_id
-                         WHERE s.due <= ? AND p.retired = 0""", (today_s,)).fetchone()[0]
+    due_n, room = _room(con, today_s)
     unseen = con.execute("""SELECT COUNT(*) FROM puzzles p WHERE p.retired = 0
                             AND p.id NOT IN (SELECT puzzle_id FROM puzzle_state)""").fetchone()[0]
-    return due + min(unseen, max(0, NEW_PER_DAY - new_seen_today(con, today_s)))
+    return due_n + min(unseen, room)
 
 
 def one(con: sqlite3.Connection, puzzle_id: int) -> dict | None:
@@ -158,8 +174,9 @@ def stats(con: sqlite3.Connection, today: date | None = None) -> dict:
     return {
         "total": total, "seen": seen,
         "mastered": con.execute("SELECT COUNT(*) FROM puzzle_state WHERE box >= 4").fetchone()[0],
-        "due": due,
-        "new_today": min(NEW_PER_DAY - new_seen_today(con, today.isoformat()), total - seen) if total > seen else 0,
+        "due": _room(con, today.isoformat())[0], "due_all": due,
+        "new_today": max(0, left_today(con, today) - _room(con, today.isoformat())[0]),
+        "left_today": left_today(con, today), "daily_max": DAILY_MAX,
         "leeches": con.execute("SELECT COUNT(*) FROM puzzle_state WHERE lapses >= ?", (LEECH_LAPSES,)).fetchone()[0],
         "week_reviews": r["n"] or 0, "week_correct": r["c"] or 0, "week_repeated_game_move": r["rep"] or 0,
         "done_today": con.execute("SELECT COUNT(*) FROM puzzle_reviews WHERE substr(reviewed_at, 1, 10) = ?",

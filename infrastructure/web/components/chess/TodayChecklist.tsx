@@ -76,8 +76,9 @@ function Row({ i }: { i: ChecklistItem }) {
 }
 
 function streakNote(t: Today) {
-  const s = t.streak;
+  const s = t.streak, m = t.minutes;
   const parts = [`Training streak ${s.current} day${s.current === 1 ? "" : "s"}`];
+  if (m.total) parts.unshift(`~${m.total} min of chess today (plan ~${m.plan})`);
   if (s.best > s.current) parts.push(`best ${s.best}`);
   if (s.days > 1) parts.push(`${s.done} of ${s.days} days done`);
   if (!t.connected) parts.push("Lichess not connected (LICHESS_TOKEN in the Pi's .env)");
@@ -91,6 +92,11 @@ export function ChessTodayBlock() {
     <Block title={`Today · ${t.count} of ${t.items.length}`} note={streakNote(t)}>
       <Panel className="divide-y divide-[#18181B]">
         {t.items.map((i) => <Row key={i.key} i={i} />)}
+        {t.done && (
+          <p className="px-4 py-2.5 text-xs text-emerald-400">
+            Done for today — that&apos;s the training. Anything more is extra, not required.
+          </p>
+        )}
       </Panel>
     </Block>
   );

@@ -270,7 +270,8 @@ between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
 - **Puzzles (D3)** `domains/chess/puzzles/`: `build.py` turns my blunders into puzzles (kept only if ≤ 3 moves within 0.08 win
   chance of the best, the game move isn't one, and it cost ≥ 0.2), storing every legal move's score (`puzzles.analysis`) so
   the start position needs no engine. `schedule.py`: Leitner boxes (1, 3, 7, 14, 30, 90 days), 10 new a day (theme of the
-  week first), leeches (4 lapses) auto-flagged for Claude (`GET /chess/flags` → `PUT /chess/flags/{id}`). State is Pi-only;
+  week first), at most 20 a day in all (due first; the rest waits — a day can always be finished; the trainer re-reads
+  the queue on every visit, never a cached one), leeches (4 lapses) auto-flagged for Claude (`GET /chess/flags` → `PUT /chess/flags/{id}`). State is Pi-only;
   the prototype's progress imports once by (url, ply) (`puzzles/prototype.py`). Trainer `/chess/puzzles`
   (`components/chess/PuzzleTrainer.tsx`, chessground + chess.js): one attempt, hint, the "same move as in your game" warning,
   explanation facts with arrows (`explain.py`, ported), explore mode — positions past the start are scored by Stockfish WASM

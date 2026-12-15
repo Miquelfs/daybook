@@ -160,10 +160,26 @@ def record(con: sqlite3.Connection, today: date | None = None) -> dict:
             "open": [k for k, i in by.items() if not i["done"]]}
 
 
+PLAN_MINUTES = 60              # "The daily hour"
+
+
+def minutes(con: sqlite3.Connection, d: date) -> dict:
+    """Time on chess that day: Lichess (gaps between puzzles), my puzzles (answer times), games (their length)."""
+    ds = d.isoformat()
+    lz = lichess_day(con, ds, theme_of_week(d)["key"])["minutes"]
+    own = con.execute("SELECT COALESCE(SUM(MIN(COALESCE(seconds, 60), 300)), 0) FROM puzzle_reviews "
+                      "WHERE substr(reviewed_at, 1, 10) = ?", (ds,)).fetchone()[0] / 60
+    games = sum((g["duration_s"] or 0) for g in con.execute(
+        f"SELECT duration_s FROM games WHERE account=? AND local_date=? AND {LIVE}", (current_account(con), ds))) / 60
+    total = round(lz + own + games)
+    return {"lichess": round(lz), "puzzles": round(own), "games": round(games), "total": total, "plan": PLAN_MINUTES}
+
+
 def checklist(con: sqlite3.Connection, today: date | None = None) -> dict:
     today = today or date.today()
     record(con, today)
-    return {**day(con, today, today), "streak": streak(con, today), "connected": connected(con)}
+    return {**day(con, today, today), "streak": streak(con, today), "connected": connected(con),
+            "minutes": minutes(con, today)}
 
 
 def tick(con: sqlite3.Connection, item: str, done: bool, today: date | None = None) -> dict:
