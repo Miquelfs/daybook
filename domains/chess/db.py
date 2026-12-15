@@ -33,6 +33,10 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
 # Additive changes to tables that already exist on the Pi (each ignored once applied).
 ALTERS = [
     "ALTER TABLE puzzles ADD COLUMN analysis TEXT",   # every legal move at the start position (JSON)
+    "ALTER TABLE lichess_puzzle_activity ADD COLUMN themes TEXT",       # JSON
+    "ALTER TABLE lichess_puzzle_activity ADD COLUMN local_date TEXT",
+    "ALTER TABLE daily_log ADD COLUMN puzzles_left INTEGER",           # my puzzles left in the day's queue
+    "CREATE INDEX IF NOT EXISTS lichess_puzzle_day ON lichess_puzzle_activity (local_date)",
 ]
 
 

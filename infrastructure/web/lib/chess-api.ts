@@ -75,7 +75,19 @@ export type PuzzleStats = {
 };
 export type AnswerResult = { box: number; due: string; lapses: number; leech: boolean; repeated_game_move: boolean };
 
-export type GateVerdict = "play" | "review" | "stop";
+export type GateVerdict = "play" | "review" | "train" | "stop";
+
+// D5 — the day's checklist, ticked by the data (domains/chess/today.py).
+export type ChecklistItem = {
+  key: "lichess" | "puzzles" | "games" | "lessons" | "endgame" | "week";
+  label: string; done: boolean; detail: string; href?: string; external?: boolean; manual?: boolean; over?: boolean;
+  missing?: { url: string; opp_name: string | null }[];
+};
+export type ChessToday = {
+  date: string; theme: { key: string; label: string; url: string }; items: ChecklistItem[]; done: boolean; count: number;
+  streak: { current: number; best: number; days: number; done: number; missed: string[] };
+  connected: boolean;
+};
 export type GateReason = "training" | "bored" | "tilted";
 
 export type GateCheck = {
@@ -83,6 +95,7 @@ export type GateCheck = {
   played_url: string | null; offline?: boolean;
   state: {
     today: string; games_today: number; budget: number; losses_in_row: number; fast_today: number;
+    tactics: { n: number; target: number; on_theme: number; minutes: number; done: boolean } | null;
     theme: { key: string; label: string; url: string };
     last: {
       url: string; result: ChessResult; how: string | null; opp_name: string | null; opp_rating: number | null;
@@ -122,6 +135,8 @@ export const chessApi = {
   openGate: () => send<GateCheck>("/gate"),
   setReason: (id: number, reason: GateReason) => send<GateCheck>(`/gate/${id}/reason`, { reason }),
   saveLesson: (url: string, lesson: string) => send<{ ok: boolean }>("/reviews", { url, lesson }),
+  today: () => get<ChessToday>("/today"),
+  tick: (item: string, done: boolean) => send<ChessToday>("/today/tick", { item, done }),
   puzzleQueue: () => get<Puzzle[]>("/puzzles/queue"),
   puzzleStats: () => get<PuzzleStats>("/puzzles/stats"),
   answer: (id: number, body: { correct: boolean; hint: boolean; answer_uci: string | null; seconds: number; device: string }) =>

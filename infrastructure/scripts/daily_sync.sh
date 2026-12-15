@@ -249,6 +249,8 @@ step life_review python -m domains.insights.life_review --auto
 # Hourly on purpose: the open month is asked with its ETag, so an hour without a game costs one 304,
 # and a game shows within the hour (the pre-game check also reads chess.com itself when opened).
 step chess_fetch python -m domains.chess.sync
+# Lichess puzzle activity + puzzle rating (LICHESS_TOKEN in .env; skipped without one), then today's checklist.
+step chess_lichess python -m domains.chess.sources.lichess
 # Stockfish over the new rated 10|0 games, then their mistakes → puzzles. Hourly, so a game is analysed
 # within the hour; at the lowest CPU priority (the engine inherits it) and capped so it never holds
 # up the run — leftovers wait for the next hour. Nothing new → no engine is started.

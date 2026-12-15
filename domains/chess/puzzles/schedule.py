@@ -66,6 +66,16 @@ def queue(con: sqlite3.Connection, today: date | None = None, theme: str | None 
     return [puzzle_out(con, r) for r in list(due) + list(new)]
 
 
+def left_today(con: sqlite3.Connection, today: date | None = None) -> int:
+    """How long today's queue is (due + the new ones still allowed), without building it."""
+    today_s = (today or date.today()).isoformat()
+    due = con.execute("""SELECT COUNT(*) FROM puzzle_state s JOIN puzzles p ON p.id = s.puzzle_id
+                         WHERE s.due <= ? AND p.retired = 0""", (today_s,)).fetchone()[0]
+    unseen = con.execute("""SELECT COUNT(*) FROM puzzles p WHERE p.retired = 0
+                            AND p.id NOT IN (SELECT puzzle_id FROM puzzle_state)""").fetchone()[0]
+    return due + min(unseen, max(0, NEW_PER_DAY - new_seen_today(con, today_s)))
+
+
 def one(con: sqlite3.Connection, puzzle_id: int) -> dict | None:
     r = con.execute("""SELECT p.*, s.box, COALESCE(s.lapses, 0) AS lapses, s.due FROM puzzles p
                        LEFT JOIN puzzle_state s ON s.puzzle_id = p.id WHERE p.id = ?""", (puzzle_id,)).fetchone()

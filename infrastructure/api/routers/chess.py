@@ -8,6 +8,8 @@ Chess — the road to 2000 rapid (10|0) in 2027 (domains/chess, its own chess.db
   GET  /chess/gate/pass            "go" | "check" — for the iPhone Shortcut on opening chess.com
   GET  /chess/gate/stats           checks by reason, played after a Stop
   POST /chess/reviews              {url, lesson}: the one line written before the engine
+  GET  /chess/today                the day's checklist (ticked by the data) + training streak
+  POST /chess/today/tick           {item, done}: Sunday's hand ticks (endgame, week)
   GET  /chess/puzzles/queue        today's puzzles (due, then up to 10 new) with facts + start analysis
   GET  /chess/puzzles/stats        seen / mastered / due / 7-day accuracy / repeats
   GET  /chess/puzzles/{id}         one puzzle
@@ -82,11 +84,43 @@ def open_gate(con: DB):
     except Exception as e:  # noqa: BLE001 — chess.com down: judge on what we have
         print(f"[chess] gate refresh failed: {e}")
         offline = True
+    _lichess_now(con)
     return {**gate.open_check(con), "offline": offline}
+
+
+def _lichess_now(con: sqlite3.Connection) -> None:
+    try:
+        from domains.chess.sources.lichess import quick
+        quick(con)
+    except Exception as e:  # noqa: BLE001 — Lichess down or token refused: judge on what's synced
+        print(f"[chess] lichess refresh failed: {e}")
+
+
+class TickIn(BaseModel):
+    item: str
+    done: bool = True
+
+
+@router.get("/today")
+def today_list(con: DB):
+    """The day's checklist + training streak (pulls Lichess first, at most every 90 s)."""
+    from domains.chess import today
+    _lichess_now(con)
+    return today.checklist(con)
+
+
+@router.post("/today/tick")
+def today_tick(body: TickIn, con: DB):
+    from domains.chess import today
+    try:
+        return today.tick(con, body.item, body.done)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
 @router.post("/gate/{check_id}/reason")
 def gate_reason(check_id: int, body: ReasonIn, con: DB):
+    _lichess_now(con)
     try:
         return gate.set_reason(con, check_id, body.reason)
     except ValueError as e:

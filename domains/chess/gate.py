@@ -7,8 +7,9 @@ Rules, in order (TRAINING_PLAN.md §3–4):
   3. no games planned today (Sunday) → stop
   4. today's games already played   → stop
   5. last game lost and no lesson   → review: one line on where it turned, then play
-  6. bored                          → stop: do the theme of the week on Lichess instead
-  7. otherwise                      → play (once you've said why: training)
+  6. Mon–Fri, Lichess puzzles not done yet → train: the theme of the week first, then the game
+  7. bored                          → stop: do the theme of the week on Lichess instead
+  8. otherwise                      → play (once you've said why: training)
 
 Every check is stored (gate_checks) with the reason you tapped and, after the next sync, the game
 you then started (played_url) — so "do I play worse when bored?" and "do I follow the check?" become
@@ -71,7 +72,16 @@ def state(con: sqlite3.Connection, today: date, now: datetime | None = None) -> 
         },
         "theme": theme_of_week(today),
         "deep_session": deep_session(con),
+        "tactics": tactics(con, today),
     }
+
+
+def tactics(con: sqlite3.Connection, today: date) -> dict | None:
+    """Today's Lichess puzzles, on the days they come before the game (Mon–Fri) and once Lichess is connected."""
+    from domains.chess.today import connected, lichess_day
+    if today.weekday() >= 5 or not connected(con):
+        return None
+    return lichess_day(con, today.isoformat(), theme_of_week(today)["key"])
 
 
 def deep_session(con: sqlite3.Connection) -> dict | None:
@@ -102,6 +112,10 @@ def verdict(st: dict, reason: str | None) -> tuple[str, str]:
     if last and last["result"] == "loss" and not last["lesson"]:
         who = f" vs {last['opp_name']}" if last["opp_name"] else ""
         return "review", f"You lost your last game{who}. One line on where it turned, then play."
+    tz = st.get("tactics")
+    if tz and not tz["done"]:
+        did = f" ({tz['n']} done so far)" if tz["n"] else ""
+        return "train", f"Puzzles first: {tz['target']} {theme} puzzles on Lichess{did}. Then your game."
     if reason == "bored":
         return "stop", f"Bored isn't training. Do 15 minutes of {theme} puzzles instead."
     if reason is None:

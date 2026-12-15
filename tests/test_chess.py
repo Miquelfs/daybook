@@ -225,6 +225,10 @@ class GateTest(unittest.TestCase):
 
     def setUp(self):
         self.con = db()
+        from unittest import mock
+        p = mock.patch("domains.chess.sources.lichess.token", return_value=None)   # Lichess not connected here
+        p.start()
+        self.addCleanup(p.stop)
 
     def add(self, url, start, result="win", tclass="rapid"):
         end = ts(start) + 600

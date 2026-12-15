@@ -21,6 +21,7 @@ import { ScreenTimeBlock } from "@/components/ScreenTimeBlock";
 import { ApiOffline } from "@/components/ApiOffline";
 import { DayAddFAB } from "@/components/DayAddFAB";
 import { DayTraining } from "@/components/DayTraining";
+import { DayChess } from "@/components/chess/TodayChecklist";
 import { AheadStrip } from "@/components/plan/AheadStrip";
 import { format } from "date-fns";
 import { cookies } from "next/headers";
@@ -113,6 +114,8 @@ export async function DayView({ date }: { date: string }) {
             <AheadStrip date={date} isToday={date === localToday} />
             <DayDuty date={date} />
             <DayTraining initialPrescription={trainingDay} date={date} lead={<RecoveryCard date={date} />} />
+            {/* Chess: today's checklist only (past days live on /chess) */}
+            {date === localToday && <DayChess />}
           </div>
         </section>
 

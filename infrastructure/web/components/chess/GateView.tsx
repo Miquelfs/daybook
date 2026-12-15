@@ -6,7 +6,7 @@ import { Empty, Hero, PageHeader, Panel, Pill, Skeleton, Stat, Stats } from "@/c
 import { chessApi, type GateCheck, type GateReason } from "@/lib/chess-api";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-const VERDICT: Record<GateCheck["verdict"], string> = { play: "Play", review: "Review first", stop: "Stop" };
+const VERDICT: Record<GateCheck["verdict"], string> = { play: "Play", review: "Review first", train: "Puzzles first", stop: "Stop" };
 const REASONS: { key: GateReason; label: string }[] = [
   { key: "training", label: "Training" },
   { key: "bored", label: "Bored" },
@@ -116,6 +116,22 @@ export function GateView() {
                className="block text-center text-sm bg-[#F59E0B]/10 border border-[#F59E0B]/30 text-[#F59E0B] hover:bg-[#F59E0B]/20 rounded-xl px-4 py-3">
               Open chess.com · 10|0
             </a>
+          )}
+          {check.verdict === "train" && st.tactics && (
+            <Panel className="p-4 space-y-3">
+              <p className="text-sm">{st.tactics.n} of {st.tactics.target} Lichess puzzles today
+                {st.tactics.n > 0 && <span className="text-[#71717A]"> · {st.tactics.on_theme} on {st.theme.label}</span>}</p>
+              <div className="flex flex-wrap gap-2">
+                <a href={st.theme.url} target="_blank" rel="noreferrer"
+                   className="text-xs bg-[#F59E0B]/10 border border-[#F59E0B]/30 text-[#F59E0B] hover:bg-[#F59E0B]/20 rounded-lg px-3 py-1.5">
+                  {st.theme.label} on Lichess ↗
+                </a>
+                <button onClick={() => !busy && act(() => check.reason ? chessApi.setReason(check.id, check.reason) : chessApi.openGate())}
+                        disabled={busy} className="text-xs border border-[#27272A] text-[#A1A1AA] hover:text-[#FAFAFA] rounded-lg px-3 py-1.5 disabled:opacity-40">
+                  Done — check again
+                </button>
+              </div>
+            </Panel>
           )}
           {check.verdict === "stop" && (
             <a href={st.theme.url} target="_blank" rel="noreferrer"

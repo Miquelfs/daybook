@@ -242,6 +242,16 @@ CREATE TABLE IF NOT EXISTS lichess_puzzle_activity (
     win           INTEGER,
     puzzle_rating INTEGER
 );
+-- themes TEXT (JSON, the puzzle's Lichess themes) and local_date TEXT are added by db.ALTERS.
+-- daily_log.puzzles_left (my puzzles still in today's queue, last seen that day) likewise.
+
+-- What the day's checklist can't see (Sunday's endgame drill, the weekly look): ticked by hand.
+CREATE TABLE IF NOT EXISTS chess_ticks (
+    local_date TEXT NOT NULL,
+    item       TEXT NOT NULL,
+    at         TEXT,
+    PRIMARY KEY (local_date, item)
+);
 
 CREATE TABLE IF NOT EXISTS plan_quarters (
     id               INTEGER PRIMARY KEY,

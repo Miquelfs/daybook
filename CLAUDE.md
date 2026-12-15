@@ -275,7 +275,16 @@ between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
   (`components/chess/PuzzleTrainer.tsx`, chessground + chess.js): one attempt, hint, the "same move as in your game" warning,
   explanation facts with arrows (`explain.py`, ported), explore mode — positions past the start are scored by Stockfish WASM
   in the browser (`lib/stockfish.ts`, `public/stockfish/`, lite single-thread, GPL — COPYING.txt kept).
-- Phases D4–D7 (reviews, plan/Today, Lichess/insights, Claude) follow SPEC §13. Engine work stays bulk on the Mac.
+- **The day's checklist (D5)** `domains/chess/today.py`, `GET /chess/today`: "The daily hour" as items that tick
+  themselves — Mon–Fri Lichess puzzles (15, theme of the week) · my puzzles (queue empty) · 1 game · a line on each loss;
+  Sat 2 games, no tactics; Sun endgame drill + a look at the week (the only hand ticks, `chess_ticks`). My puzzles can't be
+  judged afterwards, so each read stores what was left (`daily_log.puzzles_left`). Training streak = days fully done
+  from PLAN_START. Shown on /chess and as a one-line Chess lane on Today (today only). The pre-game check says
+  **Puzzles first** (verdict `train`) Mon–Fri until the Lichess puzzles are done.
+- **Lichess (D6)** `domains/chess/sources/lichess.py`: `LICHESS_TOKEN` (scope puzzle:read) in the Pi's `.env` (not synced).
+  `GET /api/puzzle/activity` → `lichess_puzzle_activity` (themes, local day) + puzzle rating → `rating_snapshots`;
+  hourly `step chess_lichess` (also stores today's checklist), and pulled on opening /chess/today and the gate (≤ every 90 s).
+- Phases D4, D5's weekly report, D6's insights and D7 (Claude) follow SPEC §13. Engine work stays bulk on the Mac.
 
 ## Key Directories
 

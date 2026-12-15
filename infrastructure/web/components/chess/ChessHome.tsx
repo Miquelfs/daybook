@@ -7,6 +7,7 @@ import { Puzzle as PuzzleIcon, ShieldCheck } from "lucide-react";
 import { Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ActionButton, Block, Chip, Empty, Hero, PageHeader, Panel, Skeleton, Stat, Stats } from "@/components/ui/kit";
 import { AreaPlan } from "@/components/plan/AreaPlan";
+import { ChessTodayBlock } from "@/components/chess/TodayChecklist";
 import { chessApi, clock, pct, RESULT_MARK, type ChessGame, type ChessSummary, type ProcessAgg } from "@/lib/chess-api";
 
 const AXIS = { fontSize: 10, fill: "var(--viz-axis)" };
@@ -256,6 +257,8 @@ export function ChessHome() {
                 right={r.best != null ? <p className="text-xs text-[#71717A] text-right">best<br /><span className="text-[#A1A1AA]">{r.best}</span></p> : undefined}>
             <RoadChart s={s} />
           </Hero>
+
+          <ChessTodayBlock />
 
           <Stats cols={4}>
             <Stat label="Composure" value={s.composure.current} unit={s.composure.current === 1 ? "day" : "days"}

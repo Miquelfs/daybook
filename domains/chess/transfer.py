@@ -41,7 +41,7 @@ IMPORTABLE: dict[str, tuple[list[str], set[str]]] = {
     "puzzles": (["url", "ply"], {"id", "retired"}),   # ids are local; retiring happens on the Pi
     "puzzle_candidates_done": (["url", "ply"], set()),
 }
-PI_ONLY = {"puzzle_state", "puzzle_reviews", "puzzle_flags", "reviews", "gate_checks", "daily_log",
+PI_ONLY = {"chess_ticks", "puzzle_state", "puzzle_reviews", "puzzle_flags", "reviews", "gate_checks", "daily_log",
            "lichess_puzzle_activity", "plan_quarters", "plan_weeks", "weekly_reports",
            "rating_snapshots", "fetched_months", "eval_cache"}
 
