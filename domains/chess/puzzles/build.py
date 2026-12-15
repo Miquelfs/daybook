@@ -26,7 +26,7 @@ from domains.chess.analysis.engine import PUZZLE, Engine, parallel, run_row
 from domains.chess.db import connect, init
 from domains.chess.store import columns, upsert
 
-PUZZLES_SINCE = "2024-01-01"
+PUZZLES_SINCE = "2026-12-01"
 ACCEPT_MARGIN = 0.08
 MAX_ACCEPTED = 3
 

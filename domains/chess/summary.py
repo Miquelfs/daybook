@@ -226,9 +226,10 @@ def process(con: sqlite3.Connection, today: date, last_n: int = 30) -> dict:
         for k, v in json.loads(r["rule_flags"] or "{}").items():
             for name in (v if isinstance(v, list) else [k]):
                 flags[name] = flags.get(name, 0) + 1
-    backlog = con.execute(f"SELECT COUNT(*) FROM games g WHERE account=? AND {TEN} AND n_moves > 0 AND NOT EXISTS "
-                          f"(SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%')",
-                          (acc,)).fetchone()[0]
+    from domains.chess.analysis.run import ANALYSE_SINCE
+    backlog = con.execute(f"SELECT COUNT(*) FROM games g WHERE account=? AND {TEN} AND n_moves > 0 AND local_date >= ? "
+                          f"AND NOT EXISTS (SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%')",
+                          (acc, ANALYSE_SINCE)).fetchone()[0]
     return {"recent": _agg(recent), "before": _agg(prev), "series": series, "flags": flags,
             "target": next_checkpoint(today), "analysed": len(rows), "backlog": backlog}
 

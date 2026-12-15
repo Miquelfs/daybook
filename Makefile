@@ -324,7 +324,7 @@ test:
 #   make chess-export     JSONL per importable table → data/chess_export/ (+ the prototype trainer's progress)
 #   make chess-push       export, copy to the Pi, upsert there (deploy the code first; re-running changes nothing)
 CHESS_EXPORT := $(ROOT)/data/chess_export
-CHESS_SINCE  ?= 2024-01-01
+CHESS_SINCE  ?= 2026-12-01
 CHESS_PROTO  ?= $(HOME)/Desktop/chess/data/games.db
 
 chess-backfill:

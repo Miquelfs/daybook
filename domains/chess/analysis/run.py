@@ -19,7 +19,7 @@ from domains.chess.store import columns, upsert  # noqa: F401
 
 TEN = "time_control = '600' AND rules = 'chess' AND rated = 1"
 # The Pi only ever looks at games from here on; older history is a Mac job (CHESS_SINCE=… make chess-analyse).
-ANALYSE_SINCE = "2024-01-01"
+ANALYSE_SINCE = "2026-12-01"   # the plan era (from Dec 2026); older games aren't analysed
 GAME_COLS = "url, pgn, my_color, time_control, result, my_clock_end"
 
 
