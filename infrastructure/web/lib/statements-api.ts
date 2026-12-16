@@ -222,5 +222,10 @@ export const vehiclesApi = {
     call<{ odometer_error?: string }>(`/vehicles/reminders/${rid}/done`, { method: "POST", json: body }),
 };
 
+/** The colour a vehicle wears (by kind) — the same in the list and on its page. */
+export function vehicleColor(kind: string) {
+  return kind === "car" ? "var(--viz-spd)" : "var(--viz-i4)";
+}
+
 export const KIND_LABEL: Record<VehicleKind, string> = { car: "Car", scooter: "Scooter", motorbike: "Motorbike", other: "Other" };
 export const DEFAULT_TAG: Partial<Record<VehicleKind, string>> = { car: "car_drive", scooter: "motorcycle", motorbike: "motorcycle" };

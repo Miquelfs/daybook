@@ -125,12 +125,16 @@ def overview(conn: sqlite3.Connection, today: date) -> list[dict]:
     return out
 
 
+def _hidden_col(conn) -> str:
+    return "t.wrapped_hidden" if _has_column(conn, "tags", "wrapped_hidden") else "0"
+
+
 def explore(conn: sqlite3.Connection, today: date) -> list[dict]:
     """Every tag you've ever logged — to look back at any of them (all the days you cooked)."""
     why = tracked(conn)
     year0 = date(today.year, 1, 1).isoformat()
     rows = conn.execute(f"""
-        SELECT t.id, t.slug, t.name, t.icon, t.category, {_negative_col(conn)} AS neg,
+        SELECT t.id, t.slug, t.name, t.icon, t.category, {_negative_col(conn)} AS neg, {_hidden_col(conn)} AS hid,
                COUNT(DISTINCT d.date) AS total,
                COUNT(DISTINCT CASE WHEN d.date >= ? THEN d.date END) AS this_year,
                MAX(d.date) AS last
@@ -138,14 +142,15 @@ def explore(conn: sqlite3.Connection, today: date) -> list[dict]:
         GROUP BY t.id""", (year0,)).fetchall()
     out = [{"id": r["id"], "slug": r["slug"], "name": r["name"], "icon": r["icon"], "category": r["category"],
             "is_negative": bool(r["neg"]), "total": r["total"], "this_year": r["this_year"], "last": r["last"],
-            "tracked": r["id"] in why} for r in rows]
+            "wrapped_hidden": bool(r["hid"]), "tracked": r["id"] in why} for r in rows]
     out.sort(key=lambda t: (-t["this_year"], -t["total"], t["name"]))
     return out
 
 
 def detail(conn: sqlite3.Connection, slug: str, year: int, today: date) -> dict | None:
     row = conn.execute(
-        f"SELECT t.id, t.slug, t.name, t.icon, t.category, {_negative_col(conn)} AS neg FROM tags t WHERE slug=?",
+        f"SELECT t.id, t.slug, t.name, t.icon, t.category, {_negative_col(conn)} AS neg, {_hidden_col(conn)} AS hid "
+        "FROM tags t WHERE slug=?",
         (slug,)).fetchone()
     if row is None:
         return None
@@ -170,7 +175,7 @@ def detail(conn: sqlite3.Connection, slug: str, year: int, today: date) -> dict 
     best_in_year, _ = runs(set(in_year), y0, y_end, not negative) if elapsed else (0, 0)
     return {
         "id": row["id"], "slug": row["slug"], "name": row["name"], "icon": row["icon"],
-        "category": row["category"], "is_negative": negative,
+        "category": row["category"], "is_negative": negative, "wrapped_hidden": bool(row["hid"]),
         "why": tracked(conn).get(row["id"], []),
         "year": year, "years": years,
         "dates": in_year,

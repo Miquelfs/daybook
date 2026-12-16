@@ -25,6 +25,7 @@ class TagOut(BaseModel):
     color: str | None = None
     is_system: bool = False
     is_negative: bool = False
+    wrapped_hidden: bool = False
     usage_count: int = 0
 
 
@@ -42,6 +43,7 @@ class TagPatch(BaseModel):
     category: str | None = None
     color: str | None = None
     is_negative: bool | None = None
+    wrapped_hidden: bool | None = None
 
 
 class DayTagOut(BaseModel):
@@ -67,7 +69,7 @@ def list_tags(conn: DB, category: str | None = None):
     rows = conn.execute(
         """
         SELECT t.id, t.slug, t.name, t.icon, t.category, t.color, t.is_system,
-               COALESCE(t.is_negative, 0) AS is_negative,
+               COALESCE(t.is_negative, 0) AS is_negative, COALESCE(t.wrapped_hidden, 0) AS wrapped_hidden,
                COUNT(dt.tag_id) AS usage_count
         FROM tags t
         LEFT JOIN day_tags dt ON dt.tag_id = t.id
@@ -82,7 +84,7 @@ def list_tags(conn: DB, category: str | None = None):
             id=r["id"], slug=r["slug"], name=r["name"], icon=r["icon"],
             category=r["category"], color=r["color"],
             is_system=bool(r["is_system"]), is_negative=bool(r["is_negative"]),
-            usage_count=r["usage_count"],
+            wrapped_hidden=bool(r["wrapped_hidden"]), usage_count=r["usage_count"],
         )
         for r in rows
     ]
@@ -303,6 +305,9 @@ def patch_tag(tag_id: int, body: TagPatch, conn: DB):
     if body.is_negative is not None:
         updates.append("is_negative=?")
         params.append(int(body.is_negative))
+    if body.wrapped_hidden is not None:
+        updates.append("wrapped_hidden=?")
+        params.append(int(body.wrapped_hidden))
 
     if updates:
         conn.execute(f"UPDATE tags SET {', '.join(updates)} WHERE id=?", (*params, tag_id))
@@ -314,6 +319,7 @@ def patch_tag(tag_id: int, body: TagPatch, conn: DB):
         category=row["category"], color=row["color"],
         is_system=bool(row["is_system"]),
         is_negative=bool(row["is_negative"]) if row["is_negative"] is not None else False,
+        wrapped_hidden=bool(row["wrapped_hidden"]) if "wrapped_hidden" in row.keys() and row["wrapped_hidden"] else False,
         usage_count=usage,
     )
 

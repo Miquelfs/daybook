@@ -4,9 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Bike as BikeIcon, Plus } from "lucide-react";
-import { ActionButton, Block, Chip, Empty, Panel, Pill, Skeleton, Stat, Stats, Toggle } from "@/components/ui/kit";
+import { ActionButton, Block, Empty, Panel, Pill, Skeleton, Stat, Stats, Toggle } from "@/components/ui/kit";
 import { BIKE_KINDS, bikeColor, gearApi, type Bike, type BikeStats } from "@/lib/gear-api";
 
 const n = (v: number | null | undefined, d = 0) => (v == null ? "—" : v.toLocaleString("en-GB", { maximumFractionDigits: d }));
@@ -117,66 +117,167 @@ function Rides({ bikeId }: { bikeId: number }) {
   );
 }
 
-function BikeCard({ b }: { b: BikeStats }) {
+const SPEC_LABELS: [keyof Bike, string][] = [
+  ["brand", "Brand"], ["model", "Model"], ["year", "Year"], ["weight_kg", "Weight"], ["frame_size", "Size"],
+  ["groupset", "Groupset"], ["tyres", "Tyres"],
+];
+
+/** One bike in the garage row: its colour, its kilometres, its share of everything ridden. */
+function BikeTile({ b, total, on, onClick }: { b: BikeStats; total: number; on: boolean; onClick: () => void }) {
+  const c = bikeColor(b);
+  return (
+    <button onClick={onClick}
+            className={`text-left rounded-2xl border overflow-hidden transition-colors bg-[#0D0D0F] ${
+              on ? "border-[#F59E0B]/70" : "border-[#27272A] hover:border-[#3F3F46]"} ${b.retired ? "opacity-70" : ""}`}>
+      <div className="h-1.5" style={{ background: c }} />
+      <div className="p-3.5">
+        <div className="flex items-center gap-2">
+          <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                style={{ background: `color-mix(in srgb, ${c} 16%, transparent)`, color: c }}>
+            <BikeIcon size={15} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-medium truncate">{b.name}</p>
+            <p className="text-[10px] uppercase tracking-widest text-[#71717A]">{b.kind}{b.retired ? " · retired" : ""}</p>
+          </div>
+        </div>
+        <p className="text-lg font-semibold tabular-nums mt-3">{n(b.km)} <span className="text-xs font-normal text-[#71717A]">km</span></p>
+        <div className="h-1 rounded-full bg-[#18181B] mt-1.5">
+          <div className="h-1 rounded-full" style={{ width: `${total ? (b.km / total) * 100 : 0}%`, background: c }} />
+        </div>
+        <p className="text-[11px] text-[#71717A] mt-1.5 tabular-nums">
+          {b.rides} rides{total ? ` · ${Math.round((b.km / total) * 100)} %` : ""}
+        </p>
+      </div>
+    </button>
+  );
+}
+
+/** The chosen bike, in full. */
+function BikeDetail({ b }: { b: BikeStats }) {
   const [edit, setEdit] = useState(false);
   const [rides, setRides] = useState(false);
   if (edit) return <BikeForm bike={b} onDone={() => setEdit(false)} />;
   const c = bikeColor(b);
-  const specs = [b.brand && b.model ? `${b.brand} ${b.model}` : b.brand || b.model, b.year, b.weight_kg && `${b.weight_kg} kg`,
-    b.frame_size && `size ${b.frame_size}`, b.groupset, b.tyres].filter(Boolean).join(" · ");
+  const specs = SPEC_LABELS.filter(([k]) => b[k] != null && b[k] !== "");
+  const maxPlace = Math.max(1, ...b.places.map((p) => p.km));
   return (
-    <Panel className={`overflow-hidden ${b.retired ? "opacity-75" : ""}`}>
-      <div className="flex">
-        <div className="w-1.5 shrink-0" style={{ background: c }} />
-        <div className="flex-1 min-w-0 p-4 space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-base font-medium flex items-center gap-2">
-                <BikeIcon size={16} style={{ color: c }} />{b.name}
-                <span className="text-[10px] uppercase tracking-widest text-[#71717A] font-normal">{b.kind}{b.retired ? " · retired" : ""}</span>
-              </p>
-              {specs && <p className="text-xs text-[#A1A1AA] mt-0.5">{specs}</p>}
-              <p className="text-xs text-[#52525B] mt-0.5">{window_(b)}{b.picked ? ` · ${b.picked} picked by hand` : ""}</p>
-            </div>
-            <button onClick={() => setEdit(true)} className="text-xs text-[#71717A] hover:text-[#FAFAFA] shrink-0">Edit</button>
+    <Panel className="overflow-hidden">
+      <div className="h-1.5" style={{ background: c }} />
+      <div className="p-5 space-y-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-[#71717A]">{b.kind}{b.retired ? " · retired" : ""}</p>
+            <p className="text-2xl font-semibold tracking-tight mt-0.5">{b.name}</p>
+            <p className="text-xs text-[#71717A] mt-0.5">{window_(b)}{b.picked ? ` · ${b.picked} rides picked by hand` : ""}</p>
           </div>
+          <button onClick={() => setEdit(true)} className="text-xs text-[#71717A] hover:text-[#FAFAFA] shrink-0">Edit</button>
+        </div>
 
-          {b.rides > 0 ? (
-            <>
-              <Stats cols={4}>
-                <Stat label="Distance" value={n(b.km)} unit="km" sub={`${b.rides} rides`} />
-                <Stat label="Time" value={n(b.hours)} unit="h" sub={b.first && b.last ? `${format(parseISO(b.first), "MMM yy")} – ${format(parseISO(b.last), "MMM yy")}` : undefined} />
-                <Stat label="Climbing" value={n(b.climb_m)} unit="m" sub={b.climb_m > 8849 ? `${(b.climb_m / 8849).toFixed(1)}× Everest` : undefined} />
-                <Stat label="Speed" value={n(b.speed, 1)} unit="km/h" sub={b.avg_hr ? `avg HR ${b.avg_hr}` : undefined} />
-              </Stats>
-              {b.months.length > 1 && (
-                <ResponsiveContainer width="100%" height={70}>
-                  <BarChart data={b.months} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
-                    <XAxis dataKey="month" hide />
+        {specs.length > 0 ? (
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
+            {specs.map(([k, label]) => (
+              <div key={k} className="min-w-0">
+                <dt className="text-[10px] uppercase tracking-widest text-[#52525B]">{label}</dt>
+                <dd className="text-sm truncate">{k === "weight_kg" ? `${b.weight_kg} kg` : String(b[k])}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <button onClick={() => setEdit(true)} className="text-xs text-[#F59E0B] hover:underline">
+            Add its specs — weight, groupset, tyres (the weight feeds estimated power)
+          </button>
+        )}
+
+        {b.rides > 0 ? (
+          <>
+            <Stats cols={4}>
+              <Stat label="Distance" value={n(b.km)} unit="km" sub={`${b.rides} rides`} />
+              <Stat label="Time" value={n(b.hours)} unit="h"
+                    sub={b.first && b.last ? `${format(parseISO(b.first), "MMM yy")} – ${format(parseISO(b.last), "MMM yy")}` : undefined} />
+              <Stat label="Climbing" value={n(b.climb_m)} unit="m" sub={b.climb_m > 8849 ? `${(b.climb_m / 8849).toFixed(1)}× Everest` : undefined} />
+              <Stat label="Speed" value={n(b.speed, 1)} unit="km/h" sub={b.avg_hr ? `avg HR ${b.avg_hr}` : undefined} />
+            </Stats>
+
+            {b.months.length > 1 && (
+              <div>
+                <p className="text-[10px] uppercase tracking-widest text-[#52525B] mb-1">Km per month</p>
+                <ResponsiveContainer width="100%" height={90}>
+                  <BarChart data={b.months} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
+                    <XAxis dataKey="month" tickFormatter={(m) => format(parseISO(`${m}-01`), "MMM yy")} minTickGap={28}
+                           tick={{ fill: "var(--viz-axis)", fontSize: 10 }} tickLine={false} axisLine={false} />
                     <Tooltip cursor={{ fill: "var(--viz-grid)", opacity: 0.4 }}
                              contentStyle={{ background: "#09090B", border: "1px solid #27272A", borderRadius: 8, fontSize: 12 }}
                              labelFormatter={(m) => format(parseISO(`${m}-01`), "MMMM yyyy")} formatter={(v) => [`${v} km`, "Ridden"]} />
                     <Bar dataKey="km" fill={c} radius={[2, 2, 0, 0]} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
+              </div>
+            )}
+
+            {b.places.length > 0 && (
+              <div>
+                <p className="text-[10px] uppercase tracking-widest text-[#52525B] mb-2">Where it rode</p>
+                <div className="space-y-1.5">
+                  {b.places.map((p) => (
+                    <div key={p.name} className="flex items-center gap-3 text-sm">
+                      <span className="w-32 shrink-0 truncate text-[#A1A1AA]">{p.name}</span>
+                      <span className="flex-1 h-2 rounded-full bg-[#18181B]">
+                        <span className="block h-2 rounded-full" style={{ width: `${(p.km / maxPlace) * 100}%`, background: c }} />
+                      </span>
+                      <span className="w-16 text-right text-xs text-[#71717A] tabular-nums">{n(p.km)} km</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 text-xs">
+              {b.longest && (
+                <Link href={`/activity/${encodeURIComponent(b.longest.id)}`} className="text-[#A1A1AA] hover:text-[#FAFAFA] truncate">
+                  Longest · {b.longest.name ?? "ride"} · {b.longest.km} km · {format(parseISO(b.longest.date), "d MMM yy")}
+                </Link>
               )}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {b.places.map((p) => <Chip key={p.name}>{p.name} · {n(p.km)} km</Chip>)}
-              </div>
-              <div className="flex items-center justify-between gap-3 text-xs">
-                {b.longest && (
-                  <Link href={`/activity/${encodeURIComponent(b.longest.id)}`} className="text-[#A1A1AA] hover:text-[#FAFAFA] truncate">
-                    Longest: {b.longest.name ?? "ride"} · {b.longest.km} km · {format(parseISO(b.longest.date), "d MMM yy")}
-                  </Link>
-                )}
-                <button onClick={() => setRides(!rides)} className="text-[#F59E0B] hover:underline shrink-0">{rides ? "Hide rides" : "Rides →"}</button>
-              </div>
-              {rides && <Rides bikeId={b.id} />}
-            </>
-          ) : <Empty>No rides on it yet.</Empty>}
-        </div>
+              <button onClick={() => setRides(!rides)} className="text-[#F59E0B] hover:underline shrink-0">{rides ? "Hide rides" : `All ${b.rides} rides →`}</button>
+            </div>
+            {rides && <Rides bikeId={b.id} />}
+          </>
+        ) : <Empty>No rides on it yet.</Empty>}
       </div>
     </Panel>
+  );
+}
+
+/** Kilometres per month, every bike stacked — when you switched, and how much each one carried. */
+function ByMonth({ bikes }: { bikes: BikeStats[] }) {
+  const withKm = bikes.filter((b) => b.km > 0);
+  if (withKm.length < 2) return null;
+  const months = [...new Set(withKm.flatMap((b) => b.months.map((m) => m.month)))].sort().slice(-24);
+  const data = months.map((m) => ({
+    month: m, ...Object.fromEntries(withKm.map((b) => [`b${b.id}`, b.months.find((x) => x.month === m)?.km ?? 0])),
+  }));
+  return (
+    <Block title="Kilometres by bike" note="The last 24 months with riding, each bike stacked.">
+      <Panel className="p-4">
+        <ResponsiveContainer width="100%" height={150}>
+          <BarChart data={data} margin={{ top: 4, right: 0, bottom: 0, left: -18 }}>
+            <XAxis dataKey="month" tickFormatter={(m) => format(parseISO(`${m}-01`), "MMM yy")} minTickGap={28}
+                   tick={{ fill: "var(--viz-axis)", fontSize: 10 }} tickLine={false} axisLine={false} />
+            <YAxis tick={{ fill: "var(--viz-axis)", fontSize: 10 }} tickLine={false} axisLine={false} />
+            <Tooltip cursor={{ fill: "var(--viz-grid)", opacity: 0.4 }}
+                     contentStyle={{ background: "#09090B", border: "1px solid #27272A", borderRadius: 8, fontSize: 12 }}
+                     labelFormatter={(m) => format(parseISO(`${m}-01`), "MMMM yyyy")}
+                     formatter={(v, k) => [`${v} km`, withKm.find((b) => `b${b.id}` === k)?.name ?? k]} />
+            {withKm.map((b) => <Bar key={b.id} dataKey={`b${b.id}`} stackId="km" fill={bikeColor(b)} isAnimationActive={false} />)}
+          </BarChart>
+        </ResponsiveContainer>
+        <div className="flex flex-wrap gap-3 mt-2 text-[11px] text-[#71717A]">
+          {withKm.map((b) => (
+            <span key={b.id} className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: bikeColor(b) }} />{b.name}</span>
+          ))}
+        </div>
+      </Panel>
+    </Block>
   );
 }
 
@@ -213,28 +314,28 @@ function Compare({ bikes }: { bikes: BikeStats[] }) {
 export function GearTab() {
   const { data, isLoading } = useQuery({ queryKey: ["gear", "overview"], queryFn: gearApi.overview });
   const [adding, setAdding] = useState(false);
+  const [sel, setSel] = useState<number | null>(null);
   if (isLoading || !data) return <Skeleton h={400} />;
-  const active = data.bikes.filter((b) => !b.retired);
-  const retired = data.bikes.filter((b) => b.retired);
+  const bikes = [...data.bikes].sort((a, b) => a.retired - b.retired || b.km - a.km);
+  const total = bikes.reduce((t, b) => t + b.km, 0);
+  const chosen = bikes.find((b) => b.id === sel) ?? bikes[0];
 
   return (
     <div className="space-y-8">
-      <Compare bikes={data.bikes} />
-
-      <Block title="Bikes" action={!adding && <ActionButton onClick={() => setAdding(true)} icon={Plus}>Add a bike</ActionButton>}
+      <Block title="Your garage" action={!adding && <ActionButton onClick={() => setAdding(true)} icon={Plus}>Add a bike</ActionButton>}
              note={data.unassigned.rides ? `${data.unassigned.rides} rides have no bike (${data.unassigned.indoor} indoor) — pick one on the ride's page.` : undefined}>
-        <div className="space-y-3">
-          {adding && <BikeForm onDone={() => setAdding(false)} />}
-          {active.map((b) => <BikeCard key={b.id} b={b} />)}
-          {!data.bikes.length && !adding && <Empty>No bikes yet.</Empty>}
-        </div>
+        {adding && <div className="mb-3"><BikeForm onDone={() => setAdding(false)} /></div>}
+        {bikes.length ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {bikes.map((b) => <BikeTile key={b.id} b={b} total={total} on={b.id === chosen?.id} onClick={() => setSel(b.id)} />)}
+          </div>
+        ) : !adding && <Empty>No bikes yet.</Empty>}
       </Block>
 
-      {retired.length > 0 && (
-        <Block title="Retired">
-          <div className="space-y-3">{retired.map((b) => <BikeCard key={b.id} b={b} />)}</div>
-        </Block>
-      )}
+      {chosen && <BikeDetail key={chosen.id} b={chosen} />}
+
+      <ByMonth bikes={bikes} />
+      <Compare bikes={bikes} />
     </div>
   );
 }

@@ -128,5 +128,11 @@ class WrappedTest(unittest.TestCase):
         self.assertEqual(next(x for x in y26["cards"] if x["id"] == "habits")["line"], "2 days")
 
 
+    def test_hidden_tags_stay_out(self):
+        self.c.execute("UPDATE tags SET wrapped_hidden = 1 WHERE slug = 'outdoors'")
+        y26 = w.wrapped(self.c, "year:2026", today=date(2026, 12, 16))
+        self.assertNotIn("Outdoors", str(y26["cards"]))
+
+
 if __name__ == "__main__":
     unittest.main()

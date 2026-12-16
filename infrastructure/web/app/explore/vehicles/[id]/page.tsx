@@ -7,9 +7,9 @@ import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { Bar, BarChart, CartesianGrid, Line, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Check, Coins, Gauge, Pencil, RefreshCw, Trash2, X } from "lucide-react";
+import { Bike, Car, Check, Coins, Gauge, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import { moneyApi, fmtAmount } from "@/lib/money-api";
-import { vehiclesApi } from "@/lib/statements-api";
+import { vehiclesApi, vehicleColor } from "@/lib/statements-api";
 import { Block, Empty, Hero, Panel, Pill, Skeleton, Stat, Stats, TabBar } from "@/components/ui/kit";
 import { VehicleForm } from "@/components/vehicles/VehicleForm";
 import { RemindersBlock } from "@/components/vehicles/RemindersBlock";
@@ -86,11 +86,17 @@ export default function VehiclePage() {
       <div>
         <Link href="/explore/vehicles" className="text-xs text-[#71717A] hover:text-[#A1A1AA] uppercase tracking-widest inline-block mb-2">← Vehicles</Link>
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex items-center gap-3">
+            <span className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ background: `color-mix(in srgb, ${vehicleColor(v.kind)} 16%, transparent)`, color: vehicleColor(v.kind) }}>
+              {v.kind === "car" ? <Car size={20} /> : <Bike size={20} />}
+            </span>
+            <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight">{v.name}</h1>
             <p className="text-sm text-[#71717A] mt-0.5">
               {[v.make_model, v.plate, v.year, v.sold_on ? `sold ${format(parseISO(v.sold_on), "MMM yyyy")}` : null].filter(Boolean).join(" · ") || "—"}
             </p>
+            </div>
           </div>
           <button onClick={() => setEditing(!editing)} className="text-[#71717A] hover:text-[#FAFAFA] mt-1" title="Edit">
             {editing ? <X size={16} /> : <Pencil size={15} />}

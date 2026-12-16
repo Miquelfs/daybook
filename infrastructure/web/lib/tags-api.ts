@@ -14,6 +14,8 @@ export type Tag = {
   color: string | null;
   is_system: boolean;
   is_negative: boolean;
+  /** Kept out of every Wrapped. */
+  wrapped_hidden?: boolean;
   usage_count: number;
 };
 
@@ -100,7 +102,7 @@ export const tagsApi = {
 
   updateTag: async (
     id: number,
-    body: { name?: string; icon?: string; category?: string; color?: string; is_negative?: boolean }
+    body: { name?: string; icon?: string; category?: string; color?: string; is_negative?: boolean; wrapped_hidden?: boolean }
   ): Promise<Tag> => {
     const res = await fetch(`${PROXY_BASE}/api/tags/${id}`, {
       method: "PATCH",

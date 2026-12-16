@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
-import { ArrowLeft, Check, ChevronRight, Flame, Pin, Search, Target, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, EyeOff, Flame, Pin, Search, Sparkles, Target, X } from "lucide-react";
 import { plansApi, type Goal, type Habit, type HabitWhy } from "@/lib/plans-api";
 import { tagsApi, COUNTER_PLACEHOLDER } from "@/lib/tags-api";
 import { localISODate } from "@/lib/dates";
@@ -124,6 +124,14 @@ function HabitDetailView({ slug, goals, onBack, onMakeGoal, onEditGoal }: {
   }
   const linked = goals.filter((g) => g.metric_param === slug);
 
+  async function setWrapped(hidden: boolean) {
+    if (!h || !!h.wrapped_hidden === hidden) return;
+    await tagsApi.updateTag(h.id, { wrapped_hidden: hidden });
+    refreshAll(qc);
+    qc.invalidateQueries({ queryKey: ["habit-tags"] });
+    qc.invalidateQueries({ queryKey: ["wrapped"] });
+  }
+
   async function setDirection(negative: boolean) {
     if (!h || h.is_negative === negative) return;
     await tagsApi.updateTag(h.id, { is_negative: negative });
@@ -161,6 +169,10 @@ function HabitDetailView({ slug, goals, onBack, onMakeGoal, onEditGoal }: {
         <div className="flex gap-1.5 mt-2">
           <Pill on={!h.is_negative} onClick={() => setDirection(false)}>Do more</Pill>
           <Pill on={h.is_negative} onClick={() => setDirection(true)}>Do less — count clean days</Pill>
+        </div>
+        <div className="flex gap-1.5 mt-2">
+          <Pill on={!h.wrapped_hidden} onClick={() => setWrapped(false)}><Sparkles size={11} /> In Wrapped</Pill>
+          <Pill on={!!h.wrapped_hidden} onClick={() => setWrapped(true)}><EyeOff size={11} /> Keep out of Wrapped</Pill>
         </div>
       </div>
 
@@ -233,6 +245,12 @@ function Explore({ onOpen }: { onOpen: (slug: string) => void }) {
   const [q, setQ] = useState("");
   const [all, setAll] = useState(false);
   const { data: tags = [] } = useQuery({ queryKey: ["habit-tags"], queryFn: () => plansApi.exploreTags() });
+  const qcx = useQueryClient();
+  async function hideInWrapped(id: number, hidden: boolean) {
+    await tagsApi.updateTag(id, { wrapped_hidden: hidden });
+    qcx.invalidateQueries({ queryKey: ["habit-tags"] });
+    qcx.invalidateQueries({ queryKey: ["wrapped"] });
+  }
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase();
     return n ? tags.filter((t) => t.name.toLowerCase().includes(n) || t.slug.includes(n)) : tags;
@@ -249,7 +267,9 @@ function Explore({ onOpen }: { onOpen: (slug: string) => void }) {
       </div>
       <Panel className="px-4 py-1 divide-y divide-[#18181B]">
         {visible.map((t) => (
-          <button key={t.slug} onClick={() => onOpen(t.slug)} className="w-full flex items-center gap-3 py-2.5 text-left">
+          <div key={t.slug} role="button" tabIndex={0} onClick={() => onOpen(t.slug)}
+               onKeyDown={(e) => e.key === "Enter" && onOpen(t.slug)}
+               className="w-full flex items-center gap-3 py-2.5 text-left cursor-pointer">
             <span className="w-6 text-lg text-center shrink-0">{t.icon ?? "•"}</span>
             <div className="flex-1 min-w-0">
               <p className="text-sm text-[#FAFAFA] truncate">
@@ -260,11 +280,19 @@ function Explore({ onOpen }: { onOpen: (slug: string) => void }) {
                 {t.this_year} in {year} · last {format(parseISO(t.last), "d MMM yy")}
               </p>
             </div>
-            <span className="text-sm font-semibold tabular-nums text-[#A1A1AA]">{t.total}</span>
-          </button>
+            <button type="button" title={t.wrapped_hidden ? "Kept out of Wrapped — tap to show" : "Keep out of Wrapped"}
+                    onClick={(e) => { e.stopPropagation(); hideInWrapped(t.id, !t.wrapped_hidden); }}
+                    className={`p-1 shrink-0 ${t.wrapped_hidden ? "text-[#F59E0B]" : "text-[#3F3F46] hover:text-[#71717A]"}`}>
+              <EyeOff size={14} />
+            </button>
+            <span className="text-sm font-semibold tabular-nums text-[#A1A1AA] w-10 text-right">{t.total}</span>
+          </div>
         ))}
         {visible.length === 0 && <p className="text-xs text-[#52525B] py-4 text-center">No tag matches “{q}”.</p>}
       </Panel>
+      <p className="text-[11px] text-[#52525B] mt-1.5 flex items-center gap-1">
+        <EyeOff size={11} /> keeps a tag out of every Wrapped (amber = hidden). It still counts everywhere else.
+      </p>
       {!q && shown.length > 10 && (
         <button onClick={() => setAll((v) => !v)} className="mt-2 text-xs text-[#52525B] hover:text-[#A1A1AA]">
           {all ? "Show fewer" : `Show all ${shown.length} tags`}

@@ -226,6 +226,7 @@ CREATE TABLE IF NOT EXISTS tags (
     category   TEXT NOT NULL,   -- activity|social|work|health|location|emotion|environment
     color      TEXT,
     is_system  INTEGER NOT NULL DEFAULT 0,
+    wrapped_hidden INTEGER NOT NULL DEFAULT 0,   -- kept out of every Wrapped (Habits → the tag)
     created_at TEXT NOT NULL DEFAULT (date('now'))
 );
 

@@ -4,10 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
-import { Car, Bike, Plus } from "lucide-react";
+import { Car, Bike, Plus, Wrench } from "lucide-react";
 import { fmtAmount } from "@/lib/money-api";
-import { vehiclesApi, KIND_LABEL, type InboxLeg, type VehicleOverview } from "@/lib/statements-api";
-import { ActionButton, Block, Empty, PageHeader, Panel, Skeleton, Stat, Stats } from "@/components/ui/kit";
+import { vehiclesApi, KIND_LABEL, vehicleColor, type InboxLeg, type VehicleOverview } from "@/lib/statements-api";
+import { ActionButton, Block, Empty, PageHeader, Panel, Skeleton, Stat } from "@/components/ui/kit";
 import { ExploreTabs } from "@/components/explore/ExploreTabs";
 import { VehicleForm } from "@/components/vehicles/VehicleForm";
 import { AreaPlan } from "@/components/plan/AreaPlan";
@@ -15,13 +15,62 @@ import { AreaPlan } from "@/components/plan/AreaPlan";
 const km = (n: number | null | undefined) => (n == null ? "—" : Math.round(n).toLocaleString("en-GB"));
 const time = (iso: string) => format(parseISO(iso), "HH:mm");
 
-function dueLine(o: VehicleOverview) {
+function Due({ o }: { o: VehicleOverview }) {
   const r = o.next_reminder;
-  if (!r || !r.date) return null;
+  if (!r || !r.date) return <p className="text-xs text-[#52525B]">Nothing due</p>;
   const days = r.days_left ?? 0;
   const when = days < 0 ? `${-days}d overdue` : days === 0 ? "today" : days <= 60 ? `in ${days}d` : format(parseISO(r.date), "MMM yyyy");
   const kmPart = r.by === "km" && r.km_left != null ? ` · ${km(Math.max(0, r.km_left))} km to go` : "";
-  return <p className={`text-xs mt-3 ${days < 0 ? "text-rose-400" : "text-[#71717A]"}`}>Next: {r.title} {when}{kmPart}</p>;
+  const tone = days < 0 ? "bg-rose-500/10 text-rose-400" : days <= 30 ? "bg-[#F59E0B]/10 text-[#F59E0B]" : "bg-[#18181B] text-[#A1A1AA]";
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-full max-w-full ${tone}`}>
+      <Wrench size={11} className="shrink-0" /><span className="truncate">{r.title} · {when}{kmPart}</span>
+    </span>
+  );
+}
+
+function VehicleCard({ o }: { o: VehicleOverview }) {
+  const v = o.vehicle;
+  const Icon = v.kind === "car" ? Car : Bike;
+  const c = vehicleColor(v.kind);
+  return (
+    <Link href={`/explore/vehicles/${v.id}`}
+          className={`block rounded-2xl border border-[#27272A] bg-[#0D0D0F] overflow-hidden hover:border-[#3F3F46] transition-colors ${v.sold_on ? "opacity-70" : ""}`}>
+      <div className="h-1.5" style={{ background: c }} />
+      <div className="p-4 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                style={{ background: `color-mix(in srgb, ${c} 16%, transparent)`, color: c }}>
+            <Icon size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-medium truncate">{v.name}</p>
+            <p className="text-xs text-[#71717A] truncate">
+              {[v.make_model, v.plate].filter(Boolean).join(" · ") || KIND_LABEL[v.kind]}{v.sold_on && " · sold"}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <div>
+            <p className="text-[10px] uppercase tracking-widest text-[#52525B]">Odometer</p>
+            <p className="text-lg font-semibold tabular-nums">{km(o.odometer)} <span className="text-xs font-normal text-[#71717A]">km</span></p>
+            <p className="text-[11px] text-[#71717A]">{o.reading_age_days != null ? `read ${o.reading_age_days}d ago` : "no reading yet"}</p>
+          </div>
+          <div className="text-right">
+            <p className="text-[10px] uppercase tracking-widest text-[#52525B]">€ / km</p>
+            <p className="text-lg font-semibold tabular-nums">{o.per_km_period != null ? `€${o.per_km_period.toFixed(2)}` : "—"}</p>
+            <p className="text-[11px] text-[#71717A]">last 12 months</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label="Km · 12 mo" value={km(o.km_period || o.gps.km_period)}
+                sub={`${o.days_used_period} day${o.days_used_period === 1 ? "" : "s"} used`} />
+          <Stat label="Cost · 12 mo" value={fmtAmount(o.cost_period)} sub={`${fmtAmount(o.per_month)} a month`} />
+        </div>
+        <Due o={o} />
+      </div>
+    </Link>
+  );
 }
 
 // A drive the GPS saw that no tag settles — no Scooter ride / Car drive tag that day, or both.
@@ -84,34 +133,8 @@ export default function VehiclesPage() {
         {isLoading ? <Skeleton h={120} /> : !data?.length ? (
           !adding && <Empty>No vehicles yet — add the car and the scooter.</Empty>
         ) : (
-          <div className="space-y-3">
-            {data.map((o) => {
-              const v = o.vehicle;
-              const Icon = v.kind === "car" ? Car : Bike;
-              return (
-                <Link key={v.id} href={`/explore/vehicles/${v.id}`} className="block hover:opacity-90 transition-opacity">
-                  <Panel className="p-4">
-                    <div className="flex items-center gap-2 mb-3">
-                      <Icon size={15} className="text-[#71717A]" />
-                      <p className="text-sm font-medium flex-1 truncate">{v.name}</p>
-                      <span className="text-xs text-[#52525B]">
-                        {[v.make_model, v.plate].filter(Boolean).join(" · ") || KIND_LABEL[v.kind]}
-                        {v.sold_on && " · sold"}
-                      </span>
-                    </div>
-                    <Stats cols={4}>
-                      <Stat label="Odometer" value={km(o.odometer)} unit="km"
-                            sub={o.reading_age_days != null ? `${o.reading_age_days}d ago` : "no reading"} />
-                      <Stat label="Km · 12 mo" value={km(o.km_period || o.gps.km_period)}
-                            sub={`${o.days_used_period} day${o.days_used_period === 1 ? "" : "s"} used`} />
-                      <Stat label="Cost · 12 mo" value={fmtAmount(o.cost_period)} sub={`${fmtAmount(o.per_month)}/mo`} />
-                      <Stat label="€ / km" value={o.per_km_period != null ? `€${o.per_km_period.toFixed(2)}` : "—"} />
-                    </Stats>
-                    {dueLine(o)}
-                  </Panel>
-                </Link>
-              );
-            })}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {data.map((o) => <VehicleCard key={o.vehicle.id} o={o} />)}
           </div>
         )}
       </Block>

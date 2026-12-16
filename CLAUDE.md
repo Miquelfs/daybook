@@ -317,7 +317,8 @@ Wrapped (`domains/insights/wrapped.py`, `/wrapped`, `/wrapped/{key}`): story car
 year has passed). Windows with < 30 recorded days are left out. Cards are computed, no AI (steps, sport, sleep, mood,
 habits, people, travel incl. first-time countries, flying, books/restaurants/songs, milestones, chess from chess.db, best
 day), each compared with the window of the same length before; a card only appears when it has data. Tags count only
-from `TAGS_SINCE` (2026 — not tracked properly before). An **event's** Wrapped is about the event, not the year between:
+from `TAGS_SINCE` (2026 — not tracked properly before), and never a tag with `tags.wrapped_hidden = 1` (toggled in Plan → Habits:
+the eye on each tag in Explore, or the habit's detail). An **event's** Wrapped is about the event, not the year between:
 the day (its activity, where, who with, weather, mood, photo) + for `life_events.wrapped` = cycling/running the rides/runs
 since. `wrapped` NULL = auto (a `loss` is hidden, a bike word → cycling, else the day); `hide` keeps it out of every
 Wrapped (milestones too). Cards are posters in their own colour (`lib/wrapped-theme.ts`, shared by screen and PNG). Today shows one line

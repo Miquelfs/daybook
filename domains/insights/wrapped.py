@@ -37,7 +37,8 @@ DEDUP = """AND NOT (source='strava' AND EXISTS (SELECT 1 FROM activities g WHERE
            AND g.source='garmin' AND g.strava_id = CAST(SUBSTR(activities.id, 8) AS TEXT)))"""
 
 NEGATIVE_TAGS = ("alcohol", "candy")
-TAGS_SINCE = "2026-01-01"          # tags before this weren't tracked properly — never counted
+TAGS_SINCE = "2026-01-01"
+_SHOWN_TAG = "AND COALESCE(t.wrapped_hidden, 0) = 0"   # tags you keep out of every Wrapped (Habits → the tag)          # tags before this weren't tracked properly — never counted
 BIKE_WORDS = ("bici", "bike", "bicycle", "cycl", "gravel", "ciclo", "velo")
 RIDE_TYPES = "(activity_type LIKE '%cycl%' OR activity_type LIKE '%bik%' OR activity_type LIKE '%gravel%') AND activity_type NOT LIKE 'indoor%' AND activity_type NOT LIKE 'virtual%'"
 RUN_TYPES = "(activity_type LIKE '%run%')"
@@ -77,12 +78,14 @@ def _year_later(d: date) -> date:
 
 
 def ensure(conn) -> None:
-    """life_events.wrapped (what an event's Wrapped shows) on installs that predate it."""
-    try:
-        conn.execute("ALTER TABLE life_events ADD COLUMN wrapped TEXT")
-        conn.commit()
-    except sqlite3.OperationalError:
-        pass
+    """life_events.wrapped and tags.wrapped_hidden on installs that predate them."""
+    for sql in ("ALTER TABLE life_events ADD COLUMN wrapped TEXT",
+                "ALTER TABLE tags ADD COLUMN wrapped_hidden INTEGER NOT NULL DEFAULT 0"):   # a tag kept out of every Wrapped
+        try:
+            conn.execute(sql)
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
 
 
 def event_mode(ev) -> str:
@@ -336,8 +339,8 @@ def cards(conn, occ: dict, chess_conn=None, today: date | None = None) -> list[d
 
     # Habits
     ts = max(s, TAGS_SINCE)
-    tags = _q(conn, """SELECT t.slug, t.name, COUNT(DISTINCT dt.date) n FROM day_tags dt JOIN tags t ON t.id = dt.tag_id
-                       WHERE dt.date BETWEEN ? AND ? GROUP BY t.id ORDER BY n DESC""", (ts, e)) if ts <= e else []
+    tags = _q(conn, f"""SELECT t.slug, t.name, COUNT(DISTINCT dt.date) n FROM day_tags dt JOIN tags t ON t.id = dt.tag_id
+                        WHERE dt.date BETWEEN ? AND ? {_SHOWN_TAG} GROUP BY t.id ORDER BY n DESC""", (ts, e)) if ts <= e else []
     if tags:
         logged = _one(conn, "SELECT COUNT(DISTINCT date) FROM day_tags WHERE date BETWEEN ? AND ?", (ts, e))[0]
         pos = [t for t in tags if t["slug"] not in NEGATIVE_TAGS and t["slug"] != "work"][:5]
@@ -441,8 +444,9 @@ def cards(conn, occ: dict, chess_conn=None, today: date | None = None) -> list[d
     bd = _one(conn, """SELECT d.date, d.mood, d.energy FROM days d WHERE d.date BETWEEN ? AND ? AND d.mood IS NOT NULL
                        ORDER BY d.mood DESC, COALESCE(d.energy, 0) DESC, d.date DESC LIMIT 1""", (s, e))
     if bd:
-        what_ = [r[0] for r in _q(conn, """SELECT t.name FROM day_tags dt JOIN tags t ON t.id = dt.tag_id
-                                           WHERE dt.date = ? AND dt.date >= ? AND t.slug != 'work' LIMIT 4""", (bd["date"], TAGS_SINCE))]
+        what_ = [r[0] for r in _q(conn, f"""SELECT t.name FROM day_tags dt JOIN tags t ON t.id = dt.tag_id
+                                            WHERE dt.date = ? AND dt.date >= ? AND t.slug != 'work' {_SHOWN_TAG} LIMIT 4""",
+                                  (bd["date"], TAGS_SINCE))]
         with_ = [r[0] for r in _q(conn, """SELECT c.name FROM day_companions dc JOIN contacts c ON c.id = dc.contact_id
                                            WHERE dc.date = ? LIMIT 3""", (bd["date"],))]
         line = " · ".join(x for x in [", ".join(what_), ("with " + ", ".join(with_)) if with_ else ""] if x)

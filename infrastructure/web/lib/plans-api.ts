@@ -152,6 +152,7 @@ export interface TagSummary {
   icon: string | null;
   category: string | null;
   is_negative: boolean;
+  wrapped_hidden?: boolean;
   total: number;
   this_year: number;
   last: string;
@@ -165,6 +166,7 @@ export interface HabitDetail {
   icon: string | null;
   category: string | null;
   is_negative: boolean;
+  wrapped_hidden?: boolean;
   why: HabitWhy[];
   year: number;
   years: number[];
