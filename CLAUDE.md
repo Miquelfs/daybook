@@ -294,6 +294,20 @@ between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
   (never in the API), any time control, then that game's puzzles; status in `data/chess_jobs/*.json`, polled by the page.
 - Still to come (SPEC §13): the weekly report, D6's health insights, D7 (Claude reviews). Engine bulk stays on the Mac.
 
+## Steps & Wrapped
+
+Steps: `domains/health/steps.py`, `GET /health/steps` → `/health/steps` (a drill-down from the Steps card in Health →
+Overview, not a tab): this week / month / year / 365 days against the same stretch before, 52 weeks, 24 months, each year,
+bests, the 10k streak. Finished days with a reading only (no zero days).
+
+Wrapped (`domains/insights/wrapped.py`, `/wrapped`, `/wrapped/{key}`): story cards for an *occasion* = a named window —
+`year:2026`, `birthday:34` (birthday to birthday), `decade:2020`, `age:30` (your 30s), `event:<life_events id>` (the year
+after it, once passed). Windows with < 30 recorded days are left out. Cards are computed, no AI (steps, sport, sleep, mood,
+habits, people, travel incl. first-time countries, flying, books/restaurants/songs, milestones, chess from chess.db, best
+day), each compared with the window of the same length before; a card only appears when it has data. Today shows one line
+when one is *fresh* (`pick_fresh`: a year 20 Dec–14 Jan, the others for 14 days after they end). Share = the card as a
+1080×1920 PNG from `app/api/wrapped/card` (`next/og`, no extra deps, no emoji — the Pi can't fetch twemoji offline).
+
 ## Key Directories
 
 - `infrastructure/web/` — Next.js frontend

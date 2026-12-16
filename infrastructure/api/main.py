@@ -22,6 +22,7 @@ from infrastructure.api.routers import budget as budget_module
 from infrastructure.api.routers import contacts
 from infrastructure.api.routers import activities
 from infrastructure.api.routers import health
+from infrastructure.api.routers import wrapped as wrapped_module
 from infrastructure.api.routers import training
 from infrastructure.api.routers import stats
 from infrastructure.api.routers import tags as tags_module
@@ -141,6 +142,7 @@ app.include_router(budget_module.router)
 app.include_router(contacts.router)
 app.include_router(activities.router)
 app.include_router(health.router)
+app.include_router(wrapped_module.router)
 app.include_router(training.router)
 app.include_router(stats.router)
 app.include_router(tags_module.tags_router)

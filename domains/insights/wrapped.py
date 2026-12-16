@@ -1,0 +1,402 @@
+"""
+Wrapped — a stretch of life told as a handful of story cards, from what Daybook already holds.
+
+An *occasion* is just a window with a name:
+  year:2026        the calendar year (so far, while it runs)
+  birthday:34      age 34 — birthday to the day before the next one
+  decade:2020      the 2020s
+  age:30           your 30s
+  event:<id>       the year after a life event ("A year since …")
+
+`cards()` turns a window into cards — only the ones with something to say. Every number is computed
+here (no AI): steps, sport, sleep, how the days felt, habits, people, travel, flying, books / places
+to eat / songs, milestones, chess, and the best day. Comparisons are against the window of the same
+length just before. A card names its day / trip / activity with a link, as everywhere in Daybook.
+
+`pick_fresh()` is what Today offers: a year from 20 Dec to 14 Jan, a birthday year and an event's
+anniversary for 14 days after the date.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date, timedelta
+
+MIN_DAYS = 30            # a window with less recorded than this isn't worth a Wrapped
+FRESH_DAYS = 14
+EVEREST_M = 8849
+STEP_M = 0.75
+
+DEDUP = """AND NOT (source='strava' AND EXISTS (SELECT 1 FROM activities g WHERE g.date = activities.date
+           AND g.source='garmin' AND g.strava_id = CAST(SUBSTR(activities.id, 8) AS TEXT)))"""
+
+NEGATIVE_TAGS = ("alcohol", "candy")
+ORD = {1: "st", 2: "nd", 3: "rd"}
+
+
+def _q(conn, sql: str, params: tuple = ()) -> list:
+    try:
+        return conn.execute(sql, params).fetchall()
+    except sqlite3.OperationalError:                 # a table this install doesn't have
+        return []
+
+
+def _one(conn, sql: str, params: tuple = ()):
+    rows = _q(conn, sql, params)
+    return rows[0] if rows else None
+
+
+def ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else ORD.get(n % 10, 'th')}"
+
+
+def _bday(birth: date, year: int) -> date:
+    try:
+        return date(year, birth.month, birth.day)
+    except ValueError:                               # 29 Feb
+        return date(year, 3, 1)
+
+
+def _year_later(d: date) -> date:
+    try:
+        return d.replace(year=d.year + 1)
+    except ValueError:
+        return d.replace(year=d.year + 1, day=28)
+
+
+def _birth(conn) -> date | None:
+    r = _one(conn, "SELECT birthdate FROM user_profile WHERE id = 1")
+    try:
+        return date.fromisoformat(r[0]) if r and r[0] else None
+    except ValueError:
+        return None
+
+
+def _first_day(conn) -> date | None:
+    firsts = [r[0] for t in ("days", "daily_stats", "activities")
+              for r in _q(conn, f"SELECT MIN(date) FROM {t}") if r[0]]
+    return date.fromisoformat(min(firsts)[:10]) if firsts else None
+
+
+def _recorded(conn, s: str, e: str) -> int:
+    """Days with anything in them (a mood, steps, an activity)."""
+    r = _one(conn, """SELECT COUNT(*) FROM (
+                        SELECT date FROM days WHERE date BETWEEN ? AND ? AND (mood IS NOT NULL OR energy IS NOT NULL)
+                        UNION SELECT date FROM daily_stats WHERE date BETWEEN ? AND ? AND steps > 0
+                        UNION SELECT date FROM activities WHERE date BETWEEN ? AND ?)""", (s, e, s, e, s, e))
+    return r[0] if r else 0
+
+
+# ── Occasions ─────────────────────────────────────────────────────────────────
+
+def resolve(conn, key: str, today: date | None = None) -> dict | None:
+    """key → {key, kind, title, sub, start, end, so_far}. None if it doesn't exist."""
+    today = today or date.today()
+    kind, _, arg = key.partition(":")
+    try:
+        if kind == "year":
+            y = int(arg)
+            start, end = date(y, 1, 1), date(y, 12, 31)
+            title, sub = str(y), "Your year"
+        elif kind == "decade":
+            y = int(arg) // 10 * 10
+            start, end = date(y, 1, 1), date(y + 9, 12, 31)
+            title, sub = f"The {y}s", "Ten years"
+        elif kind in ("birthday", "age"):
+            birth = _birth(conn)
+            if not birth:
+                return None
+            a = int(arg)
+            if kind == "birthday":
+                start, end = _bday(birth, birth.year + a), _bday(birth, birth.year + a + 1) - timedelta(days=1)
+                title, sub = f"Your {ordinal(a + 1)} year", f"Age {a}"
+            else:
+                a = a // 10 * 10
+                start, end = _bday(birth, birth.year + a), _bday(birth, birth.year + a + 10) - timedelta(days=1)
+                title, sub = f"Your {a}s", f"Age {a}–{a + 9}"
+        elif kind == "event":
+            ev = _one(conn, "SELECT id, event_date, label FROM life_events WHERE id = ?", (int(arg),))
+            if not ev:
+                return None
+            start = date.fromisoformat(ev["event_date"][:10])
+            end = _year_later(start) - timedelta(days=1)
+            title, sub = f"A year since {ev['label']}", start.strftime("%-d %B %Y")
+        else:
+            return None
+    except ValueError:
+        return None
+    if start > today:
+        return None
+    return {"key": key, "kind": kind, "title": title, "sub": sub, "start": start.isoformat(),
+            "end": end.isoformat(), "so_far": end >= today}
+
+
+def occasions(conn, today: date | None = None) -> list[dict]:
+    """Every Wrapped there is to open, newest first within each kind; windows with too little data are left out."""
+    today = today or date.today()
+    first = _first_day(conn)
+    if not first:
+        return []
+    keys: list[str] = [f"year:{y}" for y in range(today.year, first.year - 1, -1)]
+    birth = _birth(conn)
+    if birth:
+        age_now = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+        age_first = first.year - birth.year - ((first.month, first.day) < (birth.month, birth.day))
+        keys += [f"birthday:{a}" for a in range(age_now, max(age_first, 0) - 1, -1)]
+        keys += [f"age:{a}" for a in range(age_now // 10 * 10, max(age_first, 0) // 10 * 10 - 1, -10)]
+    keys += [f"decade:{y}" for y in range(today.year // 10 * 10, first.year // 10 * 10 - 1, -10)]
+    for ev in _q(conn, "SELECT id, event_date FROM life_events WHERE event_date >= ? ORDER BY event_date DESC",
+                 ((first - timedelta(days=330)).isoformat(),)):
+        if _year_later(date.fromisoformat(ev["event_date"][:10])) <= today:
+            keys.append(f"event:{ev['id']}")
+    out = []
+    for k in keys:
+        o = resolve(conn, k, today)
+        if o and _recorded(conn, o["start"], min(o["end"], today.isoformat())) >= MIN_DAYS:
+            o["fresh"] = _is_fresh(o, today)
+            out.append(o)
+    return out
+
+
+def _is_fresh(o: dict, today: date) -> bool:
+    end = date.fromisoformat(o["end"])
+    if o["kind"] == "year":
+        return date(end.year, 12, 20) <= today <= date(end.year + 1, 1, FRESH_DAYS)
+    return 0 < (today - end).days <= FRESH_DAYS      # birthday, event, decade, age: just ended
+
+
+def pick_fresh(occ: list[dict]) -> dict | None:
+    """The one Wrapped Today offers right now, if any (an event or birthday beats the calendar year)."""
+    rank = {"event": 0, "birthday": 1, "age": 2, "decade": 3, "year": 4}
+    live = [o for o in occ if o["fresh"]]
+    return min(live, key=lambda o: rank[o["kind"]]) if live else None
+
+
+# ── Cards ─────────────────────────────────────────────────────────────────────
+
+def _fmt(n: float | int | None) -> str:
+    return "—" if n is None else f"{round(n):,}"
+
+
+def _vs(cur, prev, what: str) -> str | None:
+    if not cur or not prev:
+        return None
+    p = round((cur - prev) / prev * 100)
+    if p == 0:
+        return f"Same as the {what} before"
+    return f"{'+' if p > 0 else '−'}{abs(p)} % on the {what} before"
+
+
+def _sport(t: str | None) -> str:
+    return (t or "activity").replace("_", " ").capitalize()
+
+
+def _day(d: str) -> str:
+    return date.fromisoformat(d).strftime("%-d %b %Y")
+
+
+def _card(id_: str, eyebrow: str, value, unit: str = "", line: str = "", **kw) -> dict:
+    return {"id": id_, "eyebrow": eyebrow, "value": value, "unit": unit, "line": line,
+            "sub": kw.get("sub"), "items": kw.get("items", []), "href": kw.get("href")}
+
+
+def cards(conn, occ: dict, chess_conn=None, today: date | None = None) -> list[dict]:
+    today = today or date.today()
+    s = occ["start"]
+    e = min(occ["end"], (today - timedelta(days=1)).isoformat()) if occ["so_far"] else occ["end"]
+    length = (date.fromisoformat(e) - date.fromisoformat(s)).days + 1
+    ps = (date.fromisoformat(s) - timedelta(days=length)).isoformat()
+    pe = (date.fromisoformat(s) - timedelta(days=1)).isoformat()
+    what = {"year": "year", "birthday": "year", "event": "year", "decade": "ten years", "age": "ten years"}[occ["kind"]]
+    out: list[dict] = []
+
+    n_days = _recorded(conn, s, e)
+    out.append(_card("cover", occ["sub"], occ["title"], line=f"{_day(s)} – {_day(e)}" + (" · so far" if occ["so_far"] else ""),
+                     sub=f"{n_days:,} days in Daybook"))
+
+    # Steps
+    st = _one(conn, "SELECT SUM(steps), AVG(steps), COUNT(*), SUM(steps >= 10000) FROM daily_stats WHERE date BETWEEN ? AND ? AND steps > 0", (s, e))
+    if st and st[2]:
+        prev = _one(conn, "SELECT AVG(steps) FROM daily_stats WHERE date BETWEEN ? AND ? AND steps > 0", (ps, pe))
+        best = _one(conn, "SELECT date, steps FROM daily_stats WHERE date BETWEEN ? AND ? ORDER BY steps DESC LIMIT 1", (s, e))
+        km = st[0] * STEP_M / 1000
+        out.append(_card("steps", "You walked", _fmt(st[0]), "steps",
+                         f"≈ {_fmt(km)} km · {_fmt(st[1])} a day" + (f" · {st[3]} days over 10k" if st[3] else ""),
+                         sub=_vs(st[1], prev[0] if prev else None, what),
+                         items=[{"label": "Best day", "value": f"{_fmt(best['steps'])} · {_day(best['date'])}",
+                                 "href": f"/day/{best['date']}"}] if best else []))
+
+    # Sport
+    a = _one(conn, f"""SELECT COUNT(*), SUM(COALESCE(moving_time_seconds, duration_seconds, 0)), SUM(COALESCE(distance_meters, 0)),
+                              SUM(COALESCE(elevation_gain_meters, 0)) FROM activities WHERE date BETWEEN ? AND ? {DEDUP}""", (s, e))
+    if a and a[0]:
+        prev = _one(conn, f"SELECT SUM(COALESCE(moving_time_seconds, duration_seconds, 0)) FROM activities WHERE date BETWEEN ? AND ? {DEDUP}", (ps, pe))
+        top = _q(conn, f"""SELECT activity_type, COUNT(*) n, SUM(COALESCE(moving_time_seconds, duration_seconds, 0)) t
+                           FROM activities WHERE date BETWEEN ? AND ? {DEDUP} GROUP BY activity_type ORDER BY t DESC LIMIT 3""", (s, e))
+        far = _one(conn, f"""SELECT id, date, name, activity_type, distance_meters FROM activities WHERE date BETWEEN ? AND ? {DEDUP}
+                             ORDER BY distance_meters DESC LIMIT 1""", (s, e))
+        items = [{"label": _sport(t["activity_type"]), "value": f"{t['n']} · {round(t['t'] / 3600)} h"} for t in top]
+        if far and far["distance_meters"]:
+            items.append({"label": "Furthest", "value": f"{far['name'] or _sport(far['activity_type'])} · {_fmt(far['distance_meters'] / 1000)} km",
+                          "href": f"/activity/{far['id']}"})
+        climb = a[3] / EVEREST_M
+        line = f"{a[0]:,} activities · {_fmt(a[2] / 1000)} km"
+        if climb >= 0.5:
+            line += f" · {climb:.1f}× Everest climbed"
+        out.append(_card("sport", "You moved for", _fmt(a[1] / 3600), "hours", line,
+                         sub=_vs(a[1], prev[0] if prev else None, what), items=items))
+
+    # Sleep
+    sl = _one(conn, "SELECT AVG(duration_seconds), AVG(score), COUNT(*) FROM sleep WHERE date BETWEEN ? AND ? AND duration_seconds > 3600", (s, e))
+    if sl and sl[2] >= 7:
+        h, m = divmod(round(sl[0] / 60), 60)
+        best = _one(conn, "SELECT date, score FROM sleep WHERE date BETWEEN ? AND ? AND score IS NOT NULL ORDER BY score DESC LIMIT 1", (s, e))
+        long7 = _one(conn, "SELECT SUM(duration_seconds >= 25200) FROM sleep WHERE date BETWEEN ? AND ? AND duration_seconds > 3600", (s, e))
+        out.append(_card("sleep", "You slept", f"{h}h {m:02d}", "a night",
+                         f"{_fmt(sl[1])} average score · {long7[0] or 0} of {sl[2]} nights over 7 h" if sl[1] else f"{sl[2]} nights",
+                         items=[{"label": "Best night", "value": f"score {best['score']} · {_day(best['date'])}",
+                                 "href": f"/day/{best['date']}"}] if best else []))
+
+    # How the days felt
+    md = _one(conn, "SELECT AVG(mood), AVG(energy), COUNT(mood) FROM days WHERE date BETWEEN ? AND ? AND mood IS NOT NULL", (s, e))
+    if md and md[2] >= 7:
+        months = _q(conn, """SELECT substr(date, 1, 7) m, AVG(mood) v, COUNT(*) n FROM days WHERE date BETWEEN ? AND ? AND mood IS NOT NULL
+                             GROUP BY m HAVING n >= 7 ORDER BY v DESC""", (s, e))
+        items = []
+        if len(months) >= 2:
+            items.append({"label": "Brightest month", "value": date.fromisoformat(months[0]["m"] + "-01").strftime("%B %Y")})
+        good = _one(conn, "SELECT SUM(mood >= 8) FROM days WHERE date BETWEEN ? AND ?", (s, e))
+        out.append(_card("mood", "Your days felt", f"{md[0]:.1f}", "/ 10",
+                         f"{md[2]:,} days rated · energy {md[1]:.1f}" + (f" · {good[0]} days of 8 or more" if good and good[0] else ""),
+                         items=items))
+
+    # Habits
+    tags = _q(conn, """SELECT t.slug, t.name, COUNT(DISTINCT dt.date) n FROM day_tags dt JOIN tags t ON t.id = dt.tag_id
+                       WHERE dt.date BETWEEN ? AND ? GROUP BY t.id ORDER BY n DESC""", (s, e))
+    if tags:
+        logged = _one(conn, "SELECT COUNT(DISTINCT date) FROM day_tags WHERE date BETWEEN ? AND ?", (s, e))[0]
+        pos = [t for t in tags if t["slug"] not in NEGATIVE_TAGS and t["slug"] != "work"][:5]
+        top = pos[0] if pos else tags[0]
+        items = [{"label": t["name"], "value": f"{t['n']} days"} for t in pos if t is not top]
+        for slug in NEGATIVE_TAGS:
+            n = next((t["n"] for t in tags if t["slug"] == slug), 0)
+            if logged:
+                items.append({"label": f"Without {slug}", "value": f"{logged - n} of {logged} days"})
+        out.append(_card("habits", "Your most frequent", top["name"], "", f"{top['n']} days", items=items))
+
+    # People
+    ppl = _q(conn, """SELECT c.name, COUNT(DISTINCT dc.date) n FROM day_companions dc JOIN contacts c ON c.id = dc.contact_id
+                      WHERE dc.date BETWEEN ? AND ? GROUP BY c.id ORDER BY n DESC LIMIT 5""", (s, e))
+    if ppl:
+        out.append(_card("people", "Most days with", ppl[0]["name"], "", f"{ppl[0]['n']} days together",
+                         items=[{"label": p["name"], "value": f"{p['n']} days"} for p in ppl[1:]]))
+
+    # Travel
+    trips = _q(conn, """SELECT start_date, end_date, COALESCE(user_name, auto_name) AS name, countries_json, primary_country
+                        FROM trips WHERE COALESCE(hidden, 0) = 0 AND start_date BETWEEN ? AND ? ORDER BY start_date""", (s, e))
+    if trips:
+        seen_before: set[str] = set()
+        for t in _q(conn, "SELECT countries_json, primary_country FROM trips WHERE COALESCE(hidden, 0) = 0 AND start_date < ?", (s,)):
+            seen_before |= set(_countries(t))
+        seen_before |= {r[0] for r in _q(conn, "SELECT country FROM manual_country_visits WHERE first_visit < ?", (s,)) if r[0]}
+        countries: list[str] = []
+        nights = 0
+        longest = None
+        for t in trips:
+            for c in _countries(t):
+                if c not in countries:
+                    countries.append(c)
+            n = (date.fromisoformat(t["end_date"]) - date.fromisoformat(t["start_date"])).days + 1
+            nights += n
+            if not longest or n > longest[1]:
+                longest = (t, n)
+        new = [c for c in countries if c not in seen_before]
+        items = [{"label": "Longest", "value": f"{longest[0]['name'] or 'Trip'} · {longest[1]} nights",
+                  "href": f"/explore/trip/{longest[0]['start_date']}/{longest[0]['end_date']}"}]
+        if new:
+            items.append({"label": "First time in", "value": ", ".join(new[:4]) + (f" +{len(new) - 4}" if len(new) > 4 else "")})
+        out.append(_card("travel", "You travelled", str(len(trips)), "trips" if len(trips) != 1 else "trip",
+                         f"{nights} nights away · {len(countries)} {'country' if len(countries) == 1 else 'countries'}",
+                         items=items))
+
+    # Flying
+    fl = _one(conn, "SELECT COUNT(*), SUM(COALESCE(block_seconds, 0)) FROM flights WHERE date BETWEEN ? AND ? AND COALESCE(is_sim, 0) = 0", (s, e))
+    if fl and fl[0]:
+        route = _one(conn, """SELECT dep_iata || '–' || arr_iata r, COUNT(*) n FROM flights WHERE date BETWEEN ? AND ? AND COALESCE(is_sim, 0) = 0
+                              AND dep_iata IS NOT NULL GROUP BY r ORDER BY n DESC LIMIT 1""", (s, e))
+        apts = _one(conn, """SELECT COUNT(*) FROM (SELECT dep_iata a FROM flights WHERE date BETWEEN ? AND ? AND COALESCE(is_sim, 0) = 0
+                             UNION SELECT arr_iata FROM flights WHERE date BETWEEN ? AND ? AND COALESCE(is_sim, 0) = 0)""", (s, e, s, e))
+        items = [{"label": "Most flown", "value": f"{route['r']} · {route['n']}×"}] if route else []
+        out.append(_card("flying", "You flew", _fmt(fl[0]), "sectors",
+                         f"{_fmt(fl[1] / 3600)} block hours · {apts[0] if apts else 0} airports", items=items))
+
+    # Books, places to eat, songs
+    books = _q(conn, "SELECT title, author, rating FROM books WHERE date_finished BETWEEN ? AND ? ORDER BY COALESCE(rating, 0) DESC, date_finished", (s, e))
+    rest = _q(conn, "SELECT name, city, rating_mf FROM restaurants WHERE date_visited BETWEEN ? AND ? ORDER BY COALESCE(rating_mf, 0) DESC", (s, e))
+    songs = _q(conn, "SELECT title, artist FROM songs WHERE date BETWEEN ? AND ? ORDER BY COALESCE(rating, 0) DESC, date", (s, e))
+    if books or rest or songs:
+        items = []
+        if books:
+            items.append({"label": "Best book", "value": f"{books[0]['title']} · {books[0]['author']}"})
+        if rest:
+            items.append({"label": "Best table", "value": rest[0]["name"] + (f" · {rest[0]['city']}" if rest[0]["city"] else "")})
+        if songs:
+            items.append({"label": "Song", "value": songs[0]["title"] + (f" · {songs[0]['artist']}" if songs[0]["artist"] else "")})
+        parts = [f"{len(books)} books" if books else None, f"{len(rest)} places to eat" if rest else None,
+                 f"{len(songs)} songs" if songs else None]
+        lead = ("books", len(books), "books read") if books else ("rest", len(rest), "new tables") if rest else ("songs", len(songs), "songs")
+        out.append(_card("culture", "You read, ate and listened", str(lead[1]), lead[2],
+                         " · ".join(p for p in parts if p), items=items))
+
+    # Milestones
+    evs = _q(conn, "SELECT event_date, label FROM life_events WHERE event_date BETWEEN ? AND ? ORDER BY event_date", (s, e))
+    if evs:
+        out.append(_card("milestones", "Milestones", str(len(evs)), "moments that mattered", "",
+                         items=[{"label": _day(ev["event_date"]), "value": ev["label"], "href": f"/day/{ev['event_date'][:10]}"}
+                                for ev in evs[:6]]))
+
+    # Chess
+    if chess_conn is not None:
+        g = _one(chess_conn, """SELECT COUNT(*), SUM(result = 'win'), SUM(result = 'loss') FROM games
+                                WHERE local_date BETWEEN ? AND ? AND rated = 1""", (s, e))
+        if g and g[0]:
+            r = _q(chess_conn, """SELECT my_rating FROM games WHERE local_date BETWEEN ? AND ? AND time_control = '600'
+                                  AND my_rating IS NOT NULL ORDER BY end_time""", (s, e))
+            pz = _one(chess_conn, "SELECT COUNT(*) FROM puzzle_reviews WHERE substr(reviewed_at, 1, 10) BETWEEN ? AND ?", (s, e))
+            items = []
+            if len(r) >= 2:
+                items.append({"label": "Rapid", "value": f"{r[0][0]} → {r[-1][0]} (peak {max(x[0] for x in r)})"})
+            if pz and pz[0]:
+                items.append({"label": "Puzzles", "value": f"{pz[0]:,} solved from your own games"})
+            out.append(_card("chess", "You played", _fmt(g[0]), "games of chess",
+                             f"{g[1] or 0} won · {g[2] or 0} lost", items=items, href="/chess/progress"))
+
+    # The best day
+    bd = _one(conn, """SELECT d.date, d.mood, d.energy FROM days d WHERE d.date BETWEEN ? AND ? AND d.mood IS NOT NULL
+                       ORDER BY d.mood DESC, COALESCE(d.energy, 0) DESC, d.date DESC LIMIT 1""", (s, e))
+    if bd:
+        what_ = [r[0] for r in _q(conn, """SELECT t.name FROM day_tags dt JOIN tags t ON t.id = dt.tag_id
+                                           WHERE dt.date = ? AND t.slug != 'work' LIMIT 4""", (bd["date"],))]
+        with_ = [r[0] for r in _q(conn, """SELECT c.name FROM day_companions dc JOIN contacts c ON c.id = dc.contact_id
+                                           WHERE dc.date = ? LIMIT 3""", (bd["date"],))]
+        line = " · ".join(x for x in [", ".join(what_), ("with " + ", ".join(with_)) if with_ else ""] if x)
+        out.append(_card("best", "Your best day", date.fromisoformat(bd["date"]).strftime("%-d %B"), "",
+                         line or f"mood {bd['mood']}/10", sub=f"mood {bd['mood']} · energy {bd['energy'] or '—'}",
+                         href=f"/day/{bd['date']}"))
+    return out
+
+
+def _countries(t) -> list[str]:
+    try:
+        cs = json.loads(t["countries_json"] or "[]")
+    except ValueError:
+        cs = []
+    return [c for c in (cs or ([t["primary_country"]] if t["primary_country"] else [])) if c]
+
+
+def wrapped(conn, key: str, chess_conn=None, today: date | None = None) -> dict | None:
+    occ = resolve(conn, key, today)
+    if not occ:
+        return None
+    return {**occ, "cards": cards(conn, occ, chess_conn, today)}

@@ -22,6 +22,7 @@ import { ApiOffline } from "@/components/ApiOffline";
 import { DayAddFAB } from "@/components/DayAddFAB";
 import { DayTraining } from "@/components/DayTraining";
 import { DayChess } from "@/components/chess/TodayChecklist";
+import { WrappedPrompt } from "@/components/wrapped/WrappedPrompt";
 import { AheadStrip } from "@/components/plan/AheadStrip";
 import { format } from "date-fns";
 import { cookies } from "next/headers";
@@ -102,6 +103,9 @@ export async function DayView({ date }: { date: string }) {
           brief={morningBriefData?.brief ?? null}
           aiAvailable={aiStatus?.ollama_available ?? false}
         />
+
+        {/* A Wrapped that's just become ready (a year, a birthday, a year since…) */}
+        {date === localToday && <WrappedPrompt />}
 
         {/* The day's structure — what it holds, lane by lane: tasks, the duty
             that frames it, training. Each lane hides itself when empty;

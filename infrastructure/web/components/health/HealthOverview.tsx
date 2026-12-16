@@ -349,7 +349,7 @@ export function HealthOverview({ days: n }: { days: number }) {
 
       {steps.length > 2 && (
         <Card title="Steps" headline={Math.round(stepsAvg ?? 0).toLocaleString()} unit="avg / day"
-              aside={`${over10k} of ${steps.length} days ≥ 10k`}
+              aside={<>{over10k} of {steps.length} days ≥ 10k · <Link href="/health/steps" className="text-[#F59E0B] hover:underline">week · month · year →</Link></>}
               verdict={(stepsAvg ?? 0) >= 10000 ? "Very active days." : (stepsAvg ?? 0) >= 7000 ? "Active." : "Fairly sedentary days — flight and desk days add up."}>
           <ResponsiveContainer width="100%" height={110}>
             <BarChart data={days} syncId="health" margin={{ top: 4, right: 4, bottom: 0, left: -18 }}>

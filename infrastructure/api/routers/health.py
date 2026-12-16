@@ -170,6 +170,13 @@ def health_trends(
     return [dict(r) for r in rows]
 
 
+@router.get("/steps")
+def health_steps(conn: DB):
+    """Steps by week / month / year, each against the one before, best day / week / month, the 10k streak."""
+    from domains.health.steps import report
+    return report(conn)
+
+
 @router.get("/summary")
 def health_summary(conn: DB, days: int = Query(30)):
     """Aggregated summary stats for KPI cards."""
