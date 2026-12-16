@@ -17,7 +17,8 @@ panels, small grey uppercase labels, neutral numbers, **one** amber accent. Buil
 | Body | `text-sm text-[#A1A1AA]` · meta `text-xs text-[#71717A]` · faint `text-[#52525B]` |
 
 No `text-3xl`/`text-5xl`, no `text-[28px]`-style one-offs. One exception: a Wrapped story card
-(`components/wrapped/Story.tsx`) is a poster, one figure per card at `text-6xl` — still neutral ink.
+(`components/wrapped/Story.tsx`) is a poster — one figure per card up to `text-8xl`, on a solid colour of its own
+(`lib/wrapped-theme.ts`, no gradients). Only there.
 
 ## Surfaces
 

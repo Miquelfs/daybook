@@ -301,12 +301,17 @@ Overview, not a tab): this week / month / year / 365 days against the same stret
 bests, the 10k streak. Finished days with a reading only (no zero days).
 
 Wrapped (`domains/insights/wrapped.py`, `/wrapped`, `/wrapped/{key}`): story cards for an *occasion* = a named window —
-`year:2026`, `birthday:34` (birthday to birthday), `decade:2020`, `age:30` (your 30s), `event:<life_events id>` (the year
-after it, once passed). Windows with < 30 recorded days are left out. Cards are computed, no AI (steps, sport, sleep, mood,
+`year:2026`, `birthday:34` (birthday to birthday), `decade:2020`, `age:30` (your 30s), `event:<life_events id>` (once a
+year has passed). Windows with < 30 recorded days are left out. Cards are computed, no AI (steps, sport, sleep, mood,
 habits, people, travel incl. first-time countries, flying, books/restaurants/songs, milestones, chess from chess.db, best
-day), each compared with the window of the same length before; a card only appears when it has data. Today shows one line
+day), each compared with the window of the same length before; a card only appears when it has data. Tags count only
+from `TAGS_SINCE` (2026 — not tracked properly before). An **event's** Wrapped is about the event, not the year between:
+the day (its activity, where, who with, weather, mood, photo) + for `life_events.wrapped` = cycling/running the rides/runs
+since. `wrapped` NULL = auto (a `loss` is hidden, a bike word → cycling, else the day); `hide` keeps it out of every
+Wrapped (milestones too). Cards are posters in their own colour (`lib/wrapped-theme.ts`, shared by screen and PNG). Today shows one line
 when one is *fresh* (`pick_fresh`: a year 20 Dec–14 Jan, the others for 14 days after they end). Share = the card as a
-1080×1920 PNG from `app/api/wrapped/card` (`next/og`, no extra deps, no emoji — the Pi can't fetch twemoji offline).
+1080×1920 PNG from `app/api/wrapped/card` (`next/og`, Geist TTFs in `assets/fonts` (OFL), no emoji — the Pi
+can't fetch twemoji offline; the day's photo is embedded from the API).
 
 ## Key Directories
 

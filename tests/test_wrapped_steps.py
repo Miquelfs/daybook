@@ -89,5 +89,44 @@ class WrappedTest(unittest.TestCase):
         self.assertEqual(w.resolve(self.c, "birthday:34", date(2026, 12, 16))["title"], "Your 35th year")
 
 
+    def test_events_hidden_day_and_bike(self):
+        c = self.c
+        c.execute("INSERT INTO life_events (id, event_date, label, type) VALUES (8, '2025-07-01', 'Grandad passed away', 'loss')")
+        c.execute("INSERT INTO life_events (id, event_date, label, type) VALUES (9, '2025-07-10', 'Second bicycle', 'other')")
+        c.execute("INSERT INTO life_events (id, event_date, label, type, wrapped) VALUES (10, '2025-07-20', 'Second marathon Napoli', 'achievement', 'day')")
+        c.execute("INSERT INTO activities (id, date, source, activity_type, name, duration_seconds, distance_meters) "
+                  "VALUES ('garmin_2', '2025-07-20', 'garmin', 'running', 'Napoli Marathon', 12000, 42195)")
+        for i, d in enumerate(("2025-08-01", "2025-09-01", "2026-02-01")):
+            c.execute("INSERT INTO activities (id, date, source, activity_type, name, duration_seconds, distance_meters, elevation_gain_meters) "
+                      "VALUES (?, ?, 'garmin', 'gravel_cycling', 'Ride', 10800, ?, 900)", (f"garmin_r{i}", d, 80000 + i * 10000))
+        keys = [o["key"] for o in w.occasions(c, date(2026, 12, 16))]
+        self.assertNotIn("event:8", keys)                     # a loss stays out
+        self.assertIsNone(w.resolve(c, "event:8", date(2026, 12, 16)))
+        self.assertIn("event:9", keys)
+
+        napoli = w.wrapped(c, "event:10", today=date(2026, 12, 16))
+        ids = [x["id"] for x in napoli["cards"]]
+        self.assertEqual(ids[:2], ["cover", "day_activity"])   # the day, not the year in between
+        self.assertNotIn("since", ids)
+        self.assertEqual(napoli["cards"][1]["value"], "42.2")
+        self.assertIn("/km", napoli["cards"][1]["line"])
+
+        bike = w.wrapped(c, "event:9", today=date(2026, 12, 16))
+        since = next(x for x in bike["cards"] if x["id"] == "since")
+        self.assertEqual(since["value"], "420")                # 3 gravel rides + Sa Calobra (Apr 2026), only rides
+        self.assertIn("since_far", [x["id"] for x in bike["cards"]])
+
+        year = w.wrapped(c, "year:2025", today=date(2026, 12, 16))
+        ms = next((x for x in year["cards"] if x["id"] == "milestones"), None)
+        self.assertNotIn("Grandad", str(ms))
+
+    def test_tags_only_from_2026(self):
+        self.c.execute("INSERT INTO day_tags (date, tag_id) VALUES ('2025-07-05', 1), ('2025-07-06', 1)")
+        y25 = w.wrapped(self.c, "year:2025", today=date(2026, 12, 16))
+        self.assertNotIn("habits", [x["id"] for x in y25["cards"]])
+        y26 = w.wrapped(self.c, "year:2026", today=date(2026, 12, 16))
+        self.assertEqual(next(x for x in y26["cards"] if x["id"] == "habits")["line"], "2 days")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -248,6 +248,10 @@ def _run_migrations() -> None:
     _conn12 = _get_conn()
     _migrate_plans(_conn12)
     _conn12.close()
+    from domains.insights.wrapped import ensure as _wrapped_ensure
+    _conn_w = _get_conn()
+    _wrapped_ensure(_conn_w)
+    _conn_w.close()
     from infrastructure.db.migrate_travel import migrate as _migrate_travel
     _conn_t = _get_conn()
     _migrate_travel(_conn_t)

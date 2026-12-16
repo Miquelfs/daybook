@@ -278,7 +278,7 @@ export function LifeGrid({ data, visibleCategories, eventsOnly, highlight, selec
               ))}
 
               {hasEvents && (
-                <circle cx={x + CELL_W / 2} cy={y + CELL_H / 2} r={2} fill="#FFFFFF"
+                <circle cx={x + CELL_W / 2} cy={y + CELL_H / 2} r={2} fill="#FFFFFF" stroke="#1C1917" strokeWidth={0.6}
                   style={{ pointerEvents: "none" }} />
               )}
 
@@ -318,8 +318,8 @@ export function LifeGrid({ data, visibleCategories, eventsOnly, highlight, selec
           ))}
           {tooltip.cell.events.map((ev) => (
             <div key={ev.id} className="flex items-center gap-1.5 mt-1 pt-1 border-t border-[#18181B]">
-              <span className="text-white">·</span>
-              <span className="text-white truncate">{ev.label}</span>
+              <span className="text-[#FAFAFA]">·</span>
+              <span className="text-[#FAFAFA] truncate">{ev.label}</span>
             </div>
           ))}
           {tooltip.cell.is_current && (
@@ -372,11 +372,11 @@ export function LifeLegend({
         onClick={onToggleEventsOnly}
         className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all ${
           eventsOnly
-            ? "border-white/30 text-white bg-white/5"
+            ? "border-[#F59E0B]/60 text-[#F59E0B] bg-[#F59E0B]/10"
             : "border-[#27272A] text-[#52525B] hover:text-[#A1A1AA]"
         }`}
       >
-        <span className="inline-block h-2 w-2 rounded-full bg-white flex-shrink-0" />
+        <span className="inline-block h-2 w-2 rounded-full bg-[#FAFAFA] ring-1 ring-[#71717A] flex-shrink-0" />
         Events
       </button>
     </div>

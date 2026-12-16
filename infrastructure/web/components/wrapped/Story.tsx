@@ -5,43 +5,53 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Share2 } from "lucide-react";
 import { ActionButton, Empty, Skeleton } from "@/components/ui/kit";
-import { wrappedApi, type WrappedCard } from "@/lib/wrapped-api";
+import { photoSrc, wrappedApi, type WrappedCard } from "@/lib/wrapped-api";
+import { cardTheme, sizeStep } from "@/lib/wrapped-theme";
 
-/** One card, on screen — the same layout the share PNG draws (app/api/wrapped/card). */
+const SIZES = ["text-8xl", "text-7xl", "text-6xl", "text-5xl", "text-4xl", "text-3xl"];
+
+/** One card, on screen — a poster in its own colour; the share PNG (app/api/wrapped/card) draws the same. */
 function Card({ c, title }: { c: WrappedCard; title: string }) {
+  const t = cardTheme(c.id);
   const cover = c.id === "cover";
   const stop = (e: React.MouseEvent) => e.stopPropagation();
+  const items = c.items.slice(0, c.photo ? 2 : 4);
   return (
-    <div className="h-full flex flex-col px-7 pt-12 pb-7">
-      <p className="text-xs uppercase tracking-[0.2em] text-[#71717A]">{c.eyebrow}</p>
-      <div className={cover ? "mt-auto mb-auto" : "mt-6"}>
-        <p className="font-semibold tracking-tight leading-none text-6xl break-words">{c.value}</p>
-        {c.unit && <p className="text-lg text-[#A1A1AA] mt-2">{c.unit}</p>}
-        {c.line && <p className="text-sm text-[#A1A1AA] mt-4 leading-relaxed">{c.line}</p>}
+    <div className="relative h-full flex flex-col px-6 pt-10 pb-6 overflow-hidden" style={{ background: t.bg, color: t.fg }}>
+      <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full pointer-events-none" style={{ background: t.disc }} />
+      <p className="relative text-[11px] uppercase tracking-[0.22em] font-medium" style={{ color: t.soft }}>{c.eyebrow}</p>
+      {c.photo && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photoSrc(c.photo)} alt="" className="relative mt-4 w-full h-40 object-cover rounded-xl" />
+      )}
+      <div className={`relative ${cover && !c.photo ? "my-auto" : "mt-5"}`}>
+        <p className={`font-semibold tracking-tight leading-[0.95] break-words ${SIZES[sizeStep(c.value)]}`}>{c.value}</p>
+        {c.unit && <p className="text-xl mt-2" style={{ color: t.soft }}>{c.unit}</p>}
+        {c.line && <p className="text-sm mt-3 leading-relaxed line-clamp-3" style={{ color: t.soft }}>{c.line}</p>}
       </div>
-      {c.items.length > 0 && (
-        <div className="mt-8 divide-y divide-[#27272A] border-y border-[#27272A]">
-          {c.items.map((it) => {
+      {items.length > 0 && (
+        <div className="relative mt-6" style={{ borderTop: `1px solid ${t.line}` }}>
+          {items.map((it) => {
             const body = (
               <>
-                <p className="text-[10px] uppercase tracking-widest text-[#52525B]">{it.label}</p>
-                <p className="text-sm mt-0.5">{it.value}</p>
+                <p className="text-[10px] uppercase tracking-widest" style={{ color: t.soft }}>{it.label}</p>
+                <p className="text-sm font-medium mt-0.5 line-clamp-2">{it.value}</p>
               </>
             );
+            const cls = "block py-2";
+            const style = { borderBottom: `1px solid ${t.line}` };
             return it.href
-              ? <Link key={it.label} href={it.href} onClick={stop} className="block py-2.5 hover:opacity-80">{body}</Link>
-              : <div key={it.label} className="py-2.5">{body}</div>;
+              ? <Link key={it.label} href={it.href} onClick={stop} className={`${cls} hover:opacity-80`} style={style}>{body}</Link>
+              : <div key={it.label} className={cls} style={style}>{body}</div>;
           })}
         </div>
       )}
-      <div className="mt-auto pt-6 flex items-end justify-between gap-3">
+      <div className="relative mt-auto pt-4 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          {c.sub && <p className="text-sm text-[#A1A1AA]">{c.sub}</p>}
-          {c.href && (
-            <Link href={c.href} onClick={stop} className="text-xs text-[#F59E0B] hover:underline">Open →</Link>
-          )}
+          {c.sub && <p className="text-sm line-clamp-2" style={{ color: t.soft }}>{c.sub}</p>}
+          {c.href && <Link href={c.href} onClick={stop} className="text-xs font-medium underline underline-offset-2">Open →</Link>}
         </div>
-        <p className="text-[10px] uppercase tracking-widest text-[#52525B] shrink-0">Daybook · {title}</p>
+        <p className="text-[9px] uppercase tracking-[0.2em] shrink-0 max-w-[45%] truncate" style={{ color: t.soft }}>Daybook · {title}</p>
       </div>
     </div>
   );
@@ -95,12 +105,13 @@ export function Story({ wkey }: { wkey: string }) {
       <div className="flex gap-1 mb-3" aria-hidden>
         {w.cards.map((x, k) => (
           <button key={x.id} onClick={() => setI(k)} className="flex-1 py-1">
-            <span className={`block h-0.5 rounded-full ${k <= i ? "bg-[#F59E0B]" : "bg-[#27272A]"}`} />
+            <span className="block h-1 rounded-full" style={{ background: k <= i ? cardTheme(x.id).bg : "var(--viz-grid)" }} />
           </button>
         ))}
       </div>
 
-      <div className="relative aspect-[9/16] max-h-[78vh] mx-auto rounded-2xl border border-[#27272A] bg-[#0D0D0F] overflow-hidden select-none cursor-pointer"
+      <div className="relative mx-auto rounded-3xl overflow-hidden select-none cursor-pointer"
+           style={{ height: "min(78vh, 680px)", aspectRatio: "9 / 16" }}
            onClick={(e) => {
              const r = e.currentTarget.getBoundingClientRect();
              go(e.clientX - r.left < r.width * 0.3 ? -1 : 1);

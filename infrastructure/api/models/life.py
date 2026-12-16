@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 # Categories are now free-form strings — the list below is the suggested set
 # but the API accepts any non-empty string.
 EVENT_TYPES = Literal["career", "relationship", "travel", "loss", "achievement", "other"]
+WRAPPED_MODES = Literal["auto", "hide", "day", "cycling", "running"]
 
 # ─── user_profile ─────────────────────────────────────────────────────────────
 
@@ -77,6 +78,7 @@ class EventIn(BaseModel):
     label: str
     type: EVENT_TYPES
     notes: str | None = None
+    wrapped: WRAPPED_MODES | None = None
 
 
 class EventPatch(BaseModel):
@@ -84,6 +86,7 @@ class EventPatch(BaseModel):
     label: str | None = None
     type: EVENT_TYPES | None = None
     notes: str | None = None
+    wrapped: WRAPPED_MODES | None = None     # "auto" clears it back to NULL
 
 
 class EventOut(BaseModel):
@@ -93,6 +96,7 @@ class EventOut(BaseModel):
     type: str
     notes: str | None
     photo_url: str | None
+    wrapped: str | None = None
     created_at: str
     updated_at: str
 

@@ -456,6 +456,7 @@ CREATE TABLE IF NOT EXISTS life_events (
     type        TEXT NOT NULL,   -- career|relationship|travel|loss|achievement|other
     notes       TEXT,
     photo_path  TEXT,            -- relative path under data/photos/, e.g. "life_events/42.jpg"
+    wrapped     TEXT,            -- Wrapped: NULL = auto (a loss hidden, a bike → rides since, else the day) | hide | day | cycling | running
     created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     CHECK (type IN ('career','relationship','travel','loss','achievement','other'))

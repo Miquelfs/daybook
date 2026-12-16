@@ -317,7 +317,7 @@ export function LifeGridClient({ grid, periods, events }: Props) {
           <span className="inline-block h-3 w-3 rounded-sm bg-[#18181B] opacity-60" /> future
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="inline-block h-2 w-2 rounded-full bg-white" /> event
+          <span className="inline-block h-2 w-2 rounded-full bg-[#FAFAFA] ring-1 ring-[#71717A]" /> event
         </span>
       </div>
 

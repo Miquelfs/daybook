@@ -729,15 +729,20 @@ export type LifeEvent = {
   type: LifeEventType;
   notes: string | null;
   photo_url: string | null;
+  /** What its Wrapped shows: null = auto (a loss hidden, a bike → rides since, else the day). */
+  wrapped: LifeEventWrapped | null;
   created_at: string;
   updated_at: string;
 };
+
+export type LifeEventWrapped = "hide" | "day" | "cycling" | "running";
 
 export type LifeEventIn = {
   event_date: string;
   label: string;
   type: LifeEventType;
   notes?: string | null;
+  wrapped?: LifeEventWrapped | "auto";
 };
 
 export type LifeWeekCell = {
@@ -759,7 +764,8 @@ export type LifeYear = {
   state: "past" | "now" | "ahead";
   mood?: { days: number; avg: number; energy: number | null };
   trips?: { count: number; nights: number; countries: string[];
-            list: { start: string; end: string; name: string | null; nights: number }[] };
+            list: { start: string; end: string; name: string | null; nights: number;
+                    named?: boolean; cities?: string[]; countries?: string[] }[] };
   sport?: { activities: number; hours: number; km: number; top: { type: string; count: number }[] };
   flights?: { flown: number; passenger: number };
   restaurants?: number;

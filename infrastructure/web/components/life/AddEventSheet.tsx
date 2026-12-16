@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { api, type LifeEventType, type LifeEvent } from "@/lib/api";
+import { api, type LifeEventType, type LifeEvent, type LifeEventWrapped } from "@/lib/api";
 import { useVisualViewport, sheetViewportStyle } from "@/lib/useVisualViewport";
 
 const EVENT_TYPES: { value: LifeEventType; label: string; emoji: string }[] = [
@@ -14,6 +14,20 @@ const EVENT_TYPES: { value: LifeEventType; label: string; emoji: string }[] = [
   { value: "achievement",  label: "Achievement",  emoji: "🏆" },
   { value: "other",        label: "Other",        emoji: "·" },
 ];
+
+const WRAPPED: { value: LifeEventWrapped | "auto"; label: string }[] = [
+  { value: "auto",    label: "Auto" },
+  { value: "day",     label: "The day" },
+  { value: "cycling", label: "The day + rides since" },
+  { value: "running", label: "The day + runs since" },
+  { value: "hide",    label: "Never show" },
+];
+
+/** What "auto" will do for this event (mirrors wrapped.event_mode). */
+function autoWrapped(type: LifeEventType, label: string): string {
+  if (type === "loss") return "never shown";
+  return /bici|bike|bicycle|cycl|gravel|ciclo|velo/i.test(label) ? "the day + rides since" : "the day";
+}
 
 interface Props {
   isOpen: boolean;
@@ -30,6 +44,7 @@ export function AddEventSheet({ isOpen, onClose, editing, prefillDate }: Props) 
   const [type, setType]         = useState<LifeEventType>("achievement");
   const [eventDate, setEventDate] = useState("");
   const [notes, setNotes]       = useState("");
+  const [wrapped, setWrapped]   = useState<LifeEventWrapped | "auto">("auto");
   const vv = useVisualViewport(isOpen);
 
   useEffect(() => {
@@ -46,11 +61,13 @@ export function AddEventSheet({ isOpen, onClose, editing, prefillDate }: Props) 
       setType(editing.type as LifeEventType);
       setEventDate(editing.event_date);
       setNotes(editing.notes ?? "");
+      setWrapped(editing.wrapped ?? "auto");
     } else {
       setLabel("");
       setType("achievement");
       setEventDate(prefillDate ?? "");
       setNotes("");
+      setWrapped("auto");
     }
   }, [isOpen, editing, prefillDate]);
 
@@ -61,6 +78,7 @@ export function AddEventSheet({ isOpen, onClose, editing, prefillDate }: Props) 
         type,
         event_date: eventDate,
         notes: notes.trim() || undefined,
+        wrapped,
       };
       return editing
         ? api.patchEvent(editing.id, body)
@@ -68,6 +86,7 @@ export function AddEventSheet({ isOpen, onClose, editing, prefillDate }: Props) 
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["life-grid"] });
+      qc.invalidateQueries({ queryKey: ["wrapped-list"] });
       onClose();
     },
   });
@@ -160,6 +179,29 @@ export function AddEventSheet({ isOpen, onClose, editing, prefillDate }: Props) 
               rows={2}
               className="w-full bg-[#18181B] border border-[#27272A] rounded-lg px-3 py-2.5 text-sm text-[#FAFAFA] placeholder:text-[#3F3F46] focus:outline-none focus:border-[#52525B] resize-none"
             />
+          </div>
+
+          {/* Wrapped */}
+          <div>
+            <label className="text-xs text-[#71717A] uppercase tracking-widest mb-1.5 block">
+              In Wrapped
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {WRAPPED.map((w) => (
+                <button key={w.value} type="button" onClick={() => setWrapped(w.value)}
+                  className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
+                    wrapped === w.value
+                      ? "border-[#F59E0B] text-[#F59E0B] bg-[#F59E0B]/10"
+                      : "border-[#27272A] text-[#71717A] hover:text-[#A1A1AA]"
+                  }`}>
+                  {w.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-[#52525B] mt-1.5">
+              {wrapped === "auto" ? `Auto: ${autoWrapped(type, label)}. ` : ""}
+              A year after the date, its Wrapped shows the day itself{wrapped === "hide" ? " — not this one: it stays out of every Wrapped" : ""}.
+            </p>
           </div>
 
           {error && (

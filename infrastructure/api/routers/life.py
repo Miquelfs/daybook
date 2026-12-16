@@ -67,6 +67,7 @@ def _row_to_event(row: sqlite3.Row) -> EventOut:
         type=row["type"],
         notes=row["notes"],
         photo_url=photo_url,
+        wrapped=row["wrapped"] if "wrapped" in row.keys() else None,
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -297,8 +298,8 @@ def create_event(body: EventIn, conn: DB):
         raise HTTPException(status_code=422, detail="Invalid event_date")
 
     cursor = conn.execute(
-        "INSERT INTO life_events (event_date, label, type, notes) VALUES (?, ?, ?, ?)",
-        (body.event_date, body.label, body.type, body.notes),
+        "INSERT INTO life_events (event_date, label, type, notes, wrapped) VALUES (?, ?, ?, ?, ?)",
+        (body.event_date, body.label, body.type, body.notes, None if body.wrapped in (None, "auto") else body.wrapped),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM life_events WHERE id = ?", (cursor.lastrowid,)).fetchone()
@@ -312,6 +313,8 @@ def patch_event(event_id: int, patch: EventPatch, conn: DB):
         raise HTTPException(status_code=404, detail="Event not found")
 
     updates = {k: v for k, v in patch.model_dump().items() if v is not None}
+    if updates.get("wrapped") == "auto":
+        updates["wrapped"] = None                            # back to the automatic choice
     if not updates:
         return _row_to_event(existing)
 
@@ -522,8 +525,8 @@ def get_year(age: int, conn: DB):
         out["mood"] = {"days": m[0][0], "avg": round(m[0][1], 1), "energy": round(m[0][2], 1) if m[0][2] else None}
 
     trips, countries, nights = [], [], 0
-    for t in _q(conn, """SELECT start_date, end_date, return_date, COALESCE(user_name, auto_name) AS name,
-                                countries_json, primary_country FROM trips
+    for t in _q(conn, """SELECT start_date, end_date, return_date, COALESCE(user_name, auto_name) AS name, user_name,
+                                countries_json, cities_json, primary_country FROM trips
                          WHERE COALESCE(hidden, 0) = 0 AND start_date BETWEEN ? AND ? ORDER BY start_date""", (s, e)):
         try:
             cs = json.loads(t["countries_json"] or "[]")
@@ -535,7 +538,12 @@ def get_year(age: int, conn: DB):
                 countries.append(c)
         n = (date_cls.fromisoformat(t["end_date"]) - date_cls.fromisoformat(t["start_date"])).days + 1
         nights += n
-        trips.append({"start": t["start_date"], "end": t["end_date"], "name": t["name"], "nights": n})
+        try:
+            cities = [c for c in json.loads(t["cities_json"] or "[]") if c][:3]
+        except ValueError:
+            cities = []
+        trips.append({"start": t["start_date"], "end": t["end_date"], "name": t["name"], "nights": n,
+                      "named": bool(t["user_name"]), "cities": cities, "countries": cs})
     if trips:
         out["trips"] = {"count": len(trips), "nights": nights, "countries": countries, "list": trips}
 
