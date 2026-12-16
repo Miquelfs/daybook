@@ -14,7 +14,7 @@ export default async function SongsPage() {
         href="/explore/databases"
         className="text-xs text-[#71717A] hover:text-[#A1A1AA] transition-colors uppercase tracking-widest mb-3 inline-block"
       >
-        ← Databases
+        ← Collections
       </Link>
       <SongsClient initialSongs={songs} initialStats={stats} />
     </main>

@@ -236,6 +236,7 @@ export interface PersonProfile {
     sports: { type: string; count: number }[];
     tennis: { sessions: number; as_partner: number; as_opponent: number } | null;
     restaurants: { id: number; name: string; date_visited: string; city: string | null }[];
+    shows?: { id: number; title: string; type: string | null; date_watched: string | null; cover_url: string | null }[];
     trips: {
       id: number; name: string | null; start: string; end: string; planned: boolean;
       countries: string[]; cover: string | null; nights: number; days_until: number | null;

@@ -473,7 +473,7 @@ function RestaurantsPageInner() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 mb-6">
         <div>
-          <p className="text-xs text-[#F59E0B] uppercase tracking-[0.2em] mb-1">Databases</p>
+          <p className="text-xs text-[#F59E0B] uppercase tracking-[0.2em] mb-1">Collections</p>
           <h1 className="text-2xl font-semibold tracking-tight">Restaurants</h1>
           {stats && (
             <p className="text-sm text-[#71717A] mt-1">

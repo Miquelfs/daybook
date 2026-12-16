@@ -306,6 +306,16 @@ Per bike: km/hours/climbing, speed overall / flat (< 8 m/km) / hilly (≥ 15 m/k
 period), longest ride, km per month. Wrapped: a "bikes" card; an event's rides-since follow the bike whose `used_from` is
 within 30 days of it.
 
+## Films & series
+
+`shows` (`domains/shows/store.py`, `/shows/*`, page `/explore/shows`, Today's **+** → Film/Series, a "Watched" section on the
+day). A title is watched over `date_started`…`date_watched` (end = the day you finished; a start only when it took more than one
+day) and shows on every day of it. Ratings are stars 1–5 (the old 1–10 halved once, `app_settings.shows_stars`). "Watched with"
+is your People (contact names, as on restaurants) → a person's page lists what you watched together. Posters need no key: a
+series from TVmaze then Wikipedia, a film from its English Wikipedia infobox only (`"<title> film"` search) — looked up after a
+save, and for titles never tried on API startup (1/s; a rate-limited try stays untried). Explore's **Collections** tab
+(`/explore/databases`): restaurants, books, flights, films & series.
+
 ## Steps & Wrapped
 
 Steps: `domains/health/steps.py`, `GET /health/steps` → `/health/steps` (a drill-down from the Steps card in Health →

@@ -13,6 +13,7 @@ import { DayDuty } from "@/components/day/DayDuty";
 import { DayPassengerFlights } from "@/components/DayPassengerFlights";
 import { DayRestaurants } from "@/components/DayRestaurants";
 import { DayBooks } from "@/components/DayBooks";
+import { DayShows } from "@/components/DayShows";
 import { DayFood } from "@/components/DayFood";
 import { RecoveryCard } from "@/components/RecoveryCard";
 import { StressEnergyTimeline } from "@/components/StressEnergyTimeline";
@@ -140,6 +141,7 @@ export async function DayView({ date }: { date: string }) {
 
         <DayRestaurants date={date} />
         <DayBooks date={date} />
+        <DayShows date={date} />
 
         <section>
           <SectionLabel>Photo of the day</SectionLabel>

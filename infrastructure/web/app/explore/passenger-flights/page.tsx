@@ -16,7 +16,7 @@ export default async function PassengerFlightsPage() {
         href="/explore/databases"
         className="text-xs text-[#71717A] hover:text-[#A1A1AA] transition-colors uppercase tracking-widest mb-3 inline-block"
       >
-        ← Databases
+        ← Collections
       </Link>
       <PassengerFlightsClient initialFlights={flights} initialAnalytics={analytics} />
     </main>

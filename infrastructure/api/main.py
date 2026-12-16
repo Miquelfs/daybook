@@ -255,7 +255,20 @@ def _run_migrations() -> None:
     _conn_w = _get_conn()
     _wrapped_ensure(_conn_w)
     _bikes_seed(_conn_w)          # tables + the bikes of the history so far, once
+    from domains.shows import store as _shows_store
+    _shows_store.ensure(_conn_w)  # start/end dates, covers, 1–5 stars (once)
     _conn_w.close()
+
+    def _shows_covers() -> None:  # posters for titles never looked up — off the startup path
+        _c = _get_conn()
+        try:
+            _shows_store.backfill_covers(_c)
+        except Exception:
+            pass
+        finally:
+            _c.close()
+    import threading as _threading
+    _threading.Thread(target=_shows_covers, daemon=True).start()
     from infrastructure.db.migrate_travel import migrate as _migrate_travel
     _conn_t = _get_conn()
     _migrate_travel(_conn_t)

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
-import { X, Plus, UtensilsCrossed, BookOpen, Apple, Plane, Wallet, Sparkles, Pencil, Trash2 } from "lucide-react";
+import { X, Plus, UtensilsCrossed, BookOpen, Apple, Plane, Wallet, Sparkles, Pencil, Trash2, Film } from "lucide-react";
 import { api, type RestaurantIn, type Contact } from "@/lib/api";
 import { booksApi, type Book } from "@/lib/books-api";
 import { passengerFlightsApi, type PassengerFlight } from "@/lib/passenger-flights-api";
@@ -11,13 +11,15 @@ import { moneyApi } from "@/lib/money-api";
 import { FoodEntryComposer } from "@/components/FoodEntryComposer";
 import { BookForm } from "@/components/books/BookForm";
 import { PassengerFlightForm } from "@/components/PassengerFlightForm";
+import { showsApi, type Show } from "@/lib/shows-api";
+import { ShowForm, Poster } from "@/components/shows/ShowForm";
 import { ContactsPicker } from "@/components/ContactsPicker";
 import { AddExpenseSheet } from "@/components/money/AddExpenseSheet";
 import { AddEventSheet } from "@/components/life/AddEventSheet";
 import { CUISINE_EMOJI, CUISINE_LIST } from "@/lib/cuisines";
 import { useVisualViewport, sheetViewportStyle } from "@/lib/useVisualViewport";
 
-type Mode = "food" | "restaurant" | "book" | "flight";
+type Mode = "food" | "restaurant" | "book" | "show" | "flight";
 
 function RestaurantForm({ date, onDone }: { date: string; onDone: () => void }) {
   const qc = useQueryClient();
@@ -163,6 +165,7 @@ const MODE_META: Record<Mode, { label: string; icon: React.ReactNode }> = {
   food:       { label: "Food", icon: <Apple size={15} /> },
   restaurant: { label: "Restaurant", icon: <UtensilsCrossed size={15} /> },
   book:       { label: "Book", icon: <BookOpen size={15} /> },
+  show:       { label: "Film/Series", icon: <Film size={15} /> },
   flight:     { label: "Flight", icon: <Plane size={15} /> },
 };
 
@@ -175,7 +178,7 @@ const LAUNCHER_META: Record<"transaction" | "event", { label: string; icon: Reac
 };
 
 // Display order across both inline-form modes and launchers.
-const TAB_ORDER: (Mode | "transaction" | "event")[] = ["transaction", "food", "restaurant", "book", "event", "flight"];
+const TAB_ORDER: (Mode | "transaction" | "event")[] = ["transaction", "food", "restaurant", "book", "show", "event", "flight"];
 
 export function DayAddFAB({ date }: { date: string }) {
   const qc = useQueryClient();
@@ -185,6 +188,7 @@ export function DayAddFAB({ date }: { date: string }) {
   const [eventOpen, setEventOpen] = useState(false);
   const [editingBook, setEditingBook] = useState<Book | undefined>(undefined);
   const [editingFlight, setEditingFlight] = useState<PassengerFlight | undefined>(undefined);
+  const [editingShow, setEditingShow] = useState<Show | undefined>(undefined);
 
   const { data: meta } = useQuery({ queryKey: ["money", "meta"], queryFn: () => moneyApi.meta() });
   const { data: todaysBooks = [] } = useQuery({
@@ -192,6 +196,9 @@ export function DayAddFAB({ date }: { date: string }) {
   });
   const { data: todaysFlights = [] } = useQuery({
     queryKey: ["day-passenger-flights", date], queryFn: () => passengerFlightsApi.list({ date }), enabled: open,
+  });
+  const { data: todaysShows = [] } = useQuery({
+    queryKey: ["day-shows", date], queryFn: () => showsApi.list({ date }), enabled: open,
   });
   const { data: todaysFood = [] } = useQuery({
     queryKey: ["day-food-entries", date], queryFn: () => foodApi.listEntries({ date }), enabled: open,
@@ -217,12 +224,14 @@ export function DayAddFAB({ date }: { date: string }) {
     setOpen(false);
     setEditingBook(undefined);
     setEditingFlight(undefined);
+    setEditingShow(undefined);
   }
 
   function selectMode(m: Mode) {
     setMode(m);
     setEditingBook(undefined);
     setEditingFlight(undefined);
+    setEditingShow(undefined);
   }
 
   async function deleteBook(id: number) {
@@ -232,6 +241,11 @@ export function DayAddFAB({ date }: { date: string }) {
   async function deleteFlight(id: number) {
     await passengerFlightsApi.delete(id);
     qc.invalidateQueries({ queryKey: ["day-passenger-flights", date] });
+  }
+  async function deleteShow(id: number) {
+    await showsApi.delete(id);
+    qc.invalidateQueries({ queryKey: ["day-shows", date] });
+    qc.invalidateQueries({ queryKey: ["shows"] });
   }
   async function deleteFood(id: number) {
     await foodApi.delete(id);
@@ -334,6 +348,32 @@ export function DayAddFAB({ date }: { date: string }) {
                     <button type="button" onClick={() => setEditingBook(undefined)}
                       className="text-xs text-[#52525B] hover:text-[#A1A1AA] transition-colors">
                       Cancel edit — add a different book instead
+                    </button>
+                  )}
+                </div>
+              )}
+              {mode === "show" && (
+                <div className="flex flex-col gap-3">
+                  {todaysShows.length > 0 && !editingShow && (
+                    <div className="flex flex-col gap-1.5">
+                      {todaysShows.map((s: Show) => (
+                        <MiniRow key={s.id} icon={<Poster show={s} className="w-6" />} label={s.title}
+                          sub={[s.platform, s.companions].filter(Boolean).join(" · ")}
+                          onEdit={() => setEditingShow(s)} onDelete={() => deleteShow(s.id)} />
+                      ))}
+                    </div>
+                  )}
+                  <ShowForm
+                    key={editingShow?.id ?? "new-show"}
+                    initial={editingShow}
+                    defaultDate={date}
+                    onSaved={() => { setEditingShow(undefined); close(); }}
+                    onDeleted={() => { setEditingShow(undefined); close(); }}
+                  />
+                  {editingShow && (
+                    <button type="button" onClick={() => setEditingShow(undefined)}
+                      className="text-xs text-[#52525B] hover:text-[#A1A1AA] transition-colors">
+                      Cancel edit — add a different title instead
                     </button>
                   )}
                 </div>

@@ -1,11 +1,13 @@
 """Shows/movies API router — watch log."""
 
 import sqlite3
+import threading
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from infrastructure.api.db import get_db
+from domains.shows import store
 from infrastructure.api.models.shows import ShowIn, ShowOut, ShowPatch, ShowStats
 
 router = APIRouter(prefix="/shows", tags=["shows"])
@@ -17,6 +19,7 @@ def _row_to_show(row: sqlite3.Row) -> ShowOut:
     return ShowOut(
         id=row["id"],
         title=row["title"],
+        date_started=row["date_started"],
         date_watched=row["date_watched"],
         type=row["type"],
         genre=row["genre"],
@@ -25,29 +28,28 @@ def _row_to_show(row: sqlite3.Row) -> ShowOut:
         rating_mf=row["rating_mf"],
         rating_ad=row["rating_ad"],
         notes=row["notes"],
+        cover_url=row["cover_url"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
 
 
 def _ensure_table(conn: sqlite3.Connection) -> None:
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS shows (
-            id           INTEGER PRIMARY KEY AUTOINCREMENT,
-            title        TEXT NOT NULL,
-            date_watched TEXT,
-            type         TEXT,
-            genre        TEXT,
-            platform     TEXT,
-            companions   TEXT,
-            rating_mf    INTEGER,
-            rating_ad    INTEGER,
-            notes        TEXT,
-            created_at   TEXT NOT NULL DEFAULT (datetime('now')),
-            updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
-        )
-    """)
-    conn.commit()
+    store.ensure(conn)
+
+
+def _bg_cover(show_id: int) -> None:
+    """Look the poster up after the response (a slow iTunes never holds a save)."""
+    from infrastructure.db.connection import get_connection
+    conn = get_connection()
+    try:
+        store.fill_cover(conn, show_id)
+    finally:
+        conn.close()
+
+
+def _cover_later(show_id: int) -> None:
+    threading.Thread(target=_bg_cover, args=(show_id,), daemon=True).start()
 
 
 @router.get("/stats", response_model=ShowStats)
@@ -96,10 +98,10 @@ def get_stats(year: Optional[int] = Query(None), conn: DB = None):
     avg_rating_mf = avg_row[0] if avg_row else None
 
     top_rated = [
-        {"id": r["id"], "title": r["title"], "type": r["type"], "rating_mf": r["rating_mf"]}
+        {"id": r["id"], "title": r["title"], "type": r["type"], "rating_mf": r["rating_mf"], "cover_url": r["cover_url"]}
         for r in conn.execute(
-            f"SELECT id, title, type, rating_mf FROM shows "
-            f"WHERE rating_mf IS NOT NULL {year_clause} ORDER BY rating_mf DESC LIMIT 10",
+            f"SELECT id, title, type, rating_mf, cover_url FROM shows "
+            f"WHERE rating_mf IS NOT NULL {year_clause} ORDER BY rating_mf DESC, date_watched DESC LIMIT 10",
             year_params,
         ).fetchall()
     ]
@@ -126,9 +128,9 @@ def list_shows(
 ):
     _ensure_table(conn)
     clauses, params = [], []
-    if date:
-        clauses.append("date_watched=?")
-        params.append(date)
+    if date:   # any day of the watch: a film over two evenings shows on both
+        clauses.append("(date_watched=? OR (date_started IS NOT NULL AND date_started<=? AND COALESCE(date_watched, date_started)>=?))")
+        params += [date, date, date]
     elif year:
         clauses.append("substr(date_watched,1,4)=?")
         params.append(str(year))
@@ -163,14 +165,15 @@ def create_show(body: ShowIn, conn: DB = None):
     _ensure_table(conn)
     cur = conn.execute(
         """INSERT INTO shows
-            (title, date_watched, type, genre, platform,
+            (title, date_started, date_watched, type, genre, platform,
              companions, rating_mf, rating_ad, notes)
-           VALUES (?,?,?,?,?,?,?,?,?)""",
-        (body.title, body.date_watched, body.type, body.genre, body.platform,
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (body.title, body.date_started, body.date_watched, body.type, body.genre, body.platform,
          body.companions, body.rating_mf, body.rating_ad, body.notes),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM shows WHERE id=?", (cur.lastrowid,)).fetchone()
+    _cover_later(cur.lastrowid)
     return _row_to_show(row)
 
 
@@ -180,7 +183,10 @@ def update_show(show_id: int, body: ShowPatch, conn: DB = None):
     existing = conn.execute("SELECT * FROM shows WHERE id=?", (show_id,)).fetchone()
     if not existing:
         raise HTTPException(status_code=404, detail="Show not found")
-    updates = {k: v for k, v in body.model_dump().items() if v is not None}
+    # Only what was sent; "" clears a field (an end date, a note, the cover).
+    updates = {k: (None if v == "" else v) for k, v in body.model_dump(exclude_unset=True).items()}
+    if "title" in updates and not updates["title"]:
+        raise HTTPException(status_code=422, detail="A title is needed")
     if not updates:
         return _row_to_show(existing)
     set_clause = ", ".join(f"{k}=?" for k in updates) + ", updated_at=datetime('now')"
@@ -190,7 +196,20 @@ def update_show(show_id: int, body: ShowPatch, conn: DB = None):
     )
     conn.commit()
     row = conn.execute("SELECT * FROM shows WHERE id=?", (show_id,)).fetchone()
+    if ("title" in updates or "type" in updates) and "cover_url" not in updates and not row["cover_url"]:
+        _cover_later(show_id)
     return _row_to_show(row)
+
+
+@router.post("/{show_id}/cover", response_model=ShowOut)
+def refetch_cover(show_id: int, conn: DB = None):
+    """Look the poster up again now (after fixing a title, or when the first try missed)."""
+    _ensure_table(conn)
+    if not conn.execute("SELECT 1 FROM shows WHERE id=?", (show_id,)).fetchone():
+        raise HTTPException(status_code=404, detail="Show not found")
+    conn.execute("UPDATE shows SET cover_url=NULL WHERE id=?", (show_id,))
+    store.fill_cover(conn, show_id)
+    return _row_to_show(conn.execute("SELECT * FROM shows WHERE id=?", (show_id,)).fetchone())
 
 
 @router.delete("/{show_id}", status_code=204)

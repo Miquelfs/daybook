@@ -112,7 +112,7 @@ def profile(conn: sqlite3.Connection, contact_id: int, year: int, today: date) -
 
 def _together(conn: sqlite3.Connection, name: str, contact_id: int, today: date) -> dict:
     """What you did together — explicit links only (a day together isn't 'did X together')."""
-    out: dict = {"activities": [], "sports": [], "tennis": None, "restaurants": [], "trips": []}
+    out: dict = {"activities": [], "sports": [], "tennis": None, "restaurants": [], "shows": [], "trips": []}
 
     if _has_table(conn, "activity_companions") and _has_table(conn, "activities"):
         rows = conn.execute("""
@@ -137,6 +137,13 @@ def _together(conn: sqlite3.Connection, name: str, contact_id: int, today: date)
             SELECT id, name, date_visited, city FROM restaurants
             WHERE date_visited IS NOT NULL AND companions LIKE ?
             ORDER BY date_visited DESC LIMIT 6""", (f"%{first}%",))]
+
+    if _has_table(conn, "shows"):                             # watched together ("Watched with")
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(shows)")}
+        cover = "cover_url" if "cover_url" in cols else "NULL"
+        out["shows"] = [dict(r) for r in conn.execute(f"""
+            SELECT id, title, type, date_watched, {cover} AS cover_url FROM shows
+            WHERE companions LIKE ? ORDER BY date_watched DESC LIMIT 8""", (f"%{name.split()[0]}%",))]
 
     trips = []
     if _has_table(conn, "planned_trips"):                     # coming up together

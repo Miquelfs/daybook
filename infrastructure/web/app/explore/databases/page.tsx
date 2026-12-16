@@ -1,11 +1,10 @@
 import Link from "next/link";
-import { BookOpen, Music, Plane, Tv, Utensils, type LucideIcon } from "lucide-react";
+import { BookOpen, Plane, Tv, Utensils, type LucideIcon } from "lucide-react";
 import { ExploreTabs } from "@/components/explore/ExploreTabs";
 import { PageHeader } from "@/components/ui/kit";
 import { api } from "@/lib/api";
 import { booksApi } from "@/lib/books-api";
 import { passengerFlightsApi } from "@/lib/passenger-flights-api";
-import { songsApi } from "@/lib/songs-api";
 import { showsApi } from "@/lib/shows-api";
 
 export const dynamic = "force-dynamic";
@@ -60,18 +59,17 @@ function DbCard({ href, icon: Icon, color, title, value, unit, line, top, byYear
 
 export default async function DatabasesPage() {
   const year = String(new Date().getFullYear());
-  const [r, b, f, so, sh] = await Promise.all([
+  const [r, b, f, sh] = await Promise.all([
     api.restaurantStats().catch(() => null),
     booksApi.stats().catch(() => null),
     passengerFlightsApi.stats().catch(() => null),
-    songsApi.stats().catch(() => null),
     showsApi.stats().catch(() => null),
   ]);
   const books = b ? Object.values(b.books_per_year).reduce((a, x) => a + x, 0) : null;
 
   return (
     <main className="max-w-3xl mx-auto px-4 pb-20 pt-8">
-      <PageHeader title="Explore" subtitle="What you've read, eaten, flown, listened to and watched"
+      <PageHeader title="Explore" subtitle="What you've read, eaten, flown and watched"
                   tabs={<ExploreTabs active="/explore/databases" />} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <DbCard href="/explore/restaurants" icon={Utensils} color="var(--viz-mid)" title="Restaurants"
@@ -89,15 +87,10 @@ export default async function DatabasesPage() {
                 line={f && f.total > 0 ? `${f.distinct_airports} airports · ${n(f.total_hours)} h · €${n(f.total_spent)}` : "Every flight taken as a passenger"}
                 top={f?.top_routes[0] ? `Most flown: ${f.top_routes[0].route} · ${f.top_routes[0].flights}×` : null}
                 byYear={f?.flights_per_year} />
-        <DbCard href="/explore/songs" icon={Music} color="var(--viz-mood)" title="Songs"
-                value={n(so?.total_songs)} unit="songs"
-                line={so ? `${so.current_year.songs} this year · ${so.current_year.distinct_artists} artists` : "The soundtrack of your days"}
-                top={so?.top_artists[0] ? `Top artist: ${so.top_artists[0].artist} · ${so.top_artists[0].songs}` : null}
-                byYear={so?.songs_per_year} />
-        <DbCard href="/explore/shows" icon={Tv} color="var(--viz-hr)" title="Shows & films"
+        <DbCard href="/explore/shows" icon={Tv} color="var(--viz-hr)" title="Films & series"
                 value={n(sh?.total)} unit="watched"
-                line={sh ? `${sh.by_year[year] ?? 0} this year · avg ${sh.avg_rating_mf ?? "—"}/10` : "What you've watched"}
-                top={sh?.top_rated[0] ? `Best: ${sh.top_rated[0].title} · ${sh.top_rated[0].rating_mf}/10` : null}
+                line={sh && sh.total > 0 ? `${sh.by_year[year] ?? 0} this year${sh.avg_rating_mf != null ? ` · avg ${sh.avg_rating_mf.toFixed(1)}★` : ""}` : "Add what you watch from the + on Today"}
+                top={sh?.top_rated[0] ? `Best: ${sh.top_rated[0].title} · ${"★".repeat(sh.top_rated[0].rating_mf)}` : null}
                 byYear={sh?.by_year} />
       </div>
     </main>

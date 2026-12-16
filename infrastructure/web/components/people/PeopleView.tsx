@@ -77,7 +77,8 @@ function PersonDetail({ id, goals, onBack, onMakeGoal, onEditGoal }: {
   if (!p) return <div className="h-64 rounded-2xl bg-[#18181B] animate-pulse" />;
   const diff = p.prev_same_period == null ? null : p.count - p.prev_same_period;
   const t = p.together;
-  const hasTogether = t.activities.length || t.tennis || t.restaurants.length;
+  const shows = t.shows ?? [];
+  const hasTogether = t.activities.length || t.tennis || t.restaurants.length || shows.length;
 
   return (
     <div className="space-y-8">
@@ -183,7 +184,7 @@ function PersonDetail({ id, goals, onBack, onMakeGoal, onEditGoal }: {
         </Block>
       )}
 
-      <Block title="Together" note={hasTogether ? "What you did with them — from trainings and restaurants you marked." : undefined}>
+      <Block title="Together" note={hasTogether ? "What you did with them — from trainings, restaurants and shows you marked." : undefined}>
         {!hasTogether ? (
           <div className="border border-dashed border-[#27272A] rounded-2xl px-5 py-6 text-center text-xs text-[#71717A]">
             Mark them as <span className="text-[#A1A1AA]">With</span> on a training, or as a companion at a
@@ -231,6 +232,17 @@ function PersonDetail({ id, goals, onBack, onMakeGoal, onEditGoal }: {
                     <span className="text-[#A1A1AA] truncate">{r.name}{r.city ? <span className="text-[#52525B]"> · {r.city}</span> : null}</span>
                     <span className="text-[#52525B] tabular-nums shrink-0">{format(parseISO(r.date_visited), "d MMM yy")}</span>
                   </p>
+                ))}
+              </div>
+            )}
+            {shows.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-[10px] text-[#52525B] uppercase tracking-widest">Watched together</p>
+                {shows.map((s) => (
+                  <Link key={s.id} href="/explore/shows" className="flex justify-between gap-3 text-sm hover:text-[#FAFAFA]">
+                    <span className="text-[#A1A1AA] truncate">{s.title}</span>
+                    <span className="text-[#52525B] tabular-nums shrink-0">{s.date_watched ? format(parseISO(s.date_watched), "d MMM yy") : "—"}</span>
+                  </Link>
                 ))}
               </div>
             )}
