@@ -4,7 +4,7 @@ Bikes — which bike each ride was on, what each bike is, and how they compare.
 A ride's bike is your pick (`activity_bikes`, bike_id NULL = "no bike of mine") or, failing that,
 the bike whose *usage window* (`used_from` … `used_to`) covers the ride's day — the narrowest
 window wins, so a rental for a trip beats the everyday bike, and a new bike from its first day beats
-the old one. Indoor / virtual rides get no bike unless you pick one (the trainer's speed says nothing
+the old one. A bike with no dates at all takes the days no dated bike covers. Indoor / virtual rides get no bike unless you pick one (the trainer's speed says nothing
 about a bike). Computed on every read: add a bike with a start date and past rides follow.
 
 First run seeds the history: Megamo Jakar 30 until 21 Aug 2025, Pinarello Razha from 22 Aug 2025,
@@ -102,7 +102,10 @@ def _by_window(bikes: list[dict], d: str) -> int | None:
     fits = [b for b in bikes if (b["used_from"] or "0000-00-00") <= d <= (b["used_to"] or "9999-12-31")
             and (b["used_from"] or b["used_to"])]
     if not fits:
-        return None
+        # A bike with no dates is the fallback: it takes the days no dated bike covers (the oldest such bike,
+        # never a retired one) — clearing a bike's dates must not leave its rides with no bike.
+        loose = [b for b in bikes if not b["used_from"] and not b["used_to"] and not b["retired"]]
+        return min(loose, key=lambda b: b["id"])["id"] if loose else None
     span = lambda b: (date.fromisoformat(b["used_to"] or "9999-12-31") - date.fromisoformat(b["used_from"] or "1900-01-01")).days
     return min(fits, key=span)["id"]
 

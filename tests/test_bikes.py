@@ -83,5 +83,12 @@ class BikesTest(unittest.TestCase):
         self.assertEqual(next(x for x in y["cards"] if x["id"] == "bikes")["value"], "Taiwan Rental")
 
 
+    def test_clearing_dates_keeps_the_rides(self):
+        b.save(self.c, {"used_to": None}, self.ids["Megamo Jakar 30"])   # the edit that lost them
+        self.assertEqual(self.bike("g1"), "Megamo Jakar 30")            # no dated bike covers Jun 2025
+        self.assertEqual(self.bike("g2"), "Pinarello Razha")
+        self.assertIsNone(self.bike("g4"))                               # indoor still none
+
+
 if __name__ == "__main__":
     unittest.main()

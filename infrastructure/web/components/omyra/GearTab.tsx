@@ -17,7 +17,7 @@ function window_(b: Bike) {
   if (b.used_from && b.used_to) return `${day(b.used_from)} – ${day(b.used_to)}`;
   if (b.used_from) return `since ${day(b.used_from)}`;
   if (b.used_to) return `until ${day(b.used_to)}`;
-  return "no dates — only rides you pick";
+  return b.retired ? "no dates — only rides you pick" : "no dates — every ride no other bike's dates cover";
 }
 
 /** Add or edit a bike. Its dates decide which rides are on it (a narrower window beats a wider one). */
@@ -83,7 +83,8 @@ function BikeForm({ bike, onDone }: { bike?: Bike; onDone: () => void }) {
       {field("Notes", <textarea className={`${input} resize-none`} rows={2} value={f.notes ?? ""} onChange={set("notes")} />)}
       <p className="text-xs text-[#52525B]">
         Rides between these dates are on this bike unless you pick another on the ride. A shorter span wins — a rental for a trip
-        beats the everyday bike. Its weight (+ bottles and tools) feeds the estimated power.
+        beats the everyday bike. With no dates, it takes every ride no other bike&apos;s dates cover. Its weight (+ bottles and
+        tools) feeds the estimated power.
       </p>
       <div className="flex items-center justify-between gap-3">
         <Toggle on={!!f.retired} onChange={(on) => setF({ ...f, retired: on ? 1 : 0 })} label="Retired" />
