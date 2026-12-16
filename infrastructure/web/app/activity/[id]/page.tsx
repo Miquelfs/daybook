@@ -8,6 +8,7 @@ import { HighlightsCard } from "@/components/activity/HighlightsCard";
 import { RideProfileCard } from "@/components/activity/RideProfileCard";
 import { ActivityWind } from "@/components/ActivityWind";
 import { ActivityAnalysisCards } from "@/components/activity/ActivityAnalysisCards";
+import { BikePicker } from "@/components/activity/BikePicker";
 import { TrainingImpactCard } from "@/components/activity/TrainingImpactCard";
 import { GymSessionCard } from "@/components/activity/GymSessionCard";
 import { PlanLinkCard, LinkedPlanBar, PlanMatchSuggestion } from "@/components/activity/PlanLink";
@@ -339,6 +340,9 @@ export default async function ActivityPage({ params }: Props) {
         {impact?.strain && <StrainChip strain={impact.strain} />}
         {impact?.cols && impact.cols.length > 0 && <ColsChips cols={impact.cols} />}
       </ActivityHero>
+
+      {/* Which bike (rides only) */}
+      {sport === "ride" && <BikePicker activityId={decodedId} />}
 
       {/* Trainer rides: merge the trainer app's .fit (power, cadence, distance) into the watch recording */}
       {(activity.fit_import || (sport === "ride" && /indoor|virtual|trainer/.test(at))) && (

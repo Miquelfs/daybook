@@ -23,6 +23,7 @@ from infrastructure.api.routers import contacts
 from infrastructure.api.routers import activities
 from infrastructure.api.routers import health
 from infrastructure.api.routers import wrapped as wrapped_module
+from infrastructure.api.routers import gear as gear_module
 from infrastructure.api.routers import training
 from infrastructure.api.routers import stats
 from infrastructure.api.routers import tags as tags_module
@@ -143,6 +144,7 @@ app.include_router(contacts.router)
 app.include_router(activities.router)
 app.include_router(health.router)
 app.include_router(wrapped_module.router)
+app.include_router(gear_module.router)
 app.include_router(training.router)
 app.include_router(stats.router)
 app.include_router(tags_module.tags_router)
@@ -249,8 +251,10 @@ def _run_migrations() -> None:
     _migrate_plans(_conn12)
     _conn12.close()
     from domains.insights.wrapped import ensure as _wrapped_ensure
+    from domains.training.bikes import seed as _bikes_seed
     _conn_w = _get_conn()
     _wrapped_ensure(_conn_w)
+    _bikes_seed(_conn_w)          # tables + the bikes of the history so far, once
     _conn_w.close()
     from infrastructure.db.migrate_travel import migrate as _migrate_travel
     _conn_t = _get_conn()

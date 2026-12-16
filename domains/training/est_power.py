@@ -50,11 +50,23 @@ def ensure_gear(conn) -> None:
 
 
 def bike_kg(conn, activity_id: str) -> float:
+    """This ride's weight if set (touring luggage), else its bike's weight + kit (bikes.py), else the default."""
     try:
         r = conn.execute("SELECT bike_kg FROM activity_gear WHERE activity_id=?", (activity_id,)).fetchone()
     except sqlite3.OperationalError:
-        return BIKE_KG
-    return float(r[0]) if r and r[0] else BIKE_KG
+        r = None
+    if r and r[0]:
+        return float(r[0])
+    from domains.training.bikes import weight_for
+    return weight_for(conn, activity_id) or BIKE_KG
+
+
+def _no_override(conn, activity_id: str) -> bool:
+    """True when the weight is the bike's own (or the default) — no per-ride luggage weight set."""
+    try:
+        return conn.execute("SELECT 1 FROM activity_gear WHERE activity_id=?", (activity_id,)).fetchone() is None
+    except sqlite3.OperationalError:
+        return True
 
 
 def set_bike_kg(conn, activity_ids: list[str], kg: float | None) -> None:
@@ -283,7 +295,7 @@ def estimate(conn, act, s1: dict, moving: list[bool], grade_1hz: list, weight_kg
         "meta": {
             "method": "physics + heart rate" if model else "physics",
             "mass_kg": round(mass, 1), "rider_kg": round(weight_kg or 80.0, 1), "bike_kg": round(bike, 1),
-            "bike_default": bike == BIKE_KG, "cda": CDA, "crr": CRR, "wind": bool(prof),
+            "bike_default": _no_override(conn, act["id"]), "cda": CDA, "crr": CRR, "wind": bool(prof),
             "hr_model": model, "hr_scale": round(scale, 2), "climb_agreement_pct": agree,
             "climb_min": round(len(climb) / 60) if climb else 0,
         },

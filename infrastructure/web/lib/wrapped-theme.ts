@@ -21,6 +21,7 @@ const THEMES: Record<string, CardTheme> = {
   culture: light("#A16207"),
   milestones: light("#9A3412"),
   chess: light("#3F3F46"),
+  bikes: light("#B91C1C"),
   best: { bg: "#F59E0B", fg: "#1C1917", soft: "rgba(28,25,23,0.72)", line: "rgba(28,25,23,0.18)", disc: "rgba(255,255,255,0.22)" },
   day_activity: light("#C2410C"),
   day_where: light("#0369A1"),

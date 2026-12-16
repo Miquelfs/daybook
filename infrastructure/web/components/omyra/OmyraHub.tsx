@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, Mountain, MountainSnow, CalendarRange, List, Zap, TrendingUp, Map, Droplet, Flame, Plus } from "lucide-react";
+import { Activity, Mountain, MountainSnow, CalendarRange, List, Zap, TrendingUp, Map, Droplet, Flame, Plus, Cog } from "lucide-react";
 import { RaceCockpit } from "@/components/race/RaceCockpit";
 import OmyraTab from "@/components/training/OmyraTab";
 import FuelTab from "@/components/training/FuelTab";
+import { GearTab } from "@/components/omyra/GearTab";
 import FitnessFreshnessChart from "@/components/training/FitnessFreshnessChart";
 import RelativeEffortChart from "@/components/training/RelativeEffortChart";
 import TrainingLogCalendar from "@/components/training/TrainingLogCalendar";
@@ -30,6 +31,7 @@ const TABS = [
   { key: "streaks", label: "Streaks", icon: Flame },
   { key: "map", label: "Map", icon: Map },
   { key: "cols", label: "Cols", icon: MountainSnow },
+  { key: "gear", label: "Gear", icon: Cog },
   { key: "fuel", label: "Fuel", icon: Droplet },
 ] as const;
 // Coll (the bike computer) is its own place, entered by its badge in the header — not a tab
@@ -48,7 +50,7 @@ function Block({ title, note, children }: { title: string; note?: string; childr
 
 // Omyra — training as its own home: Training overview first (with the Mallorca 312
 // banner), then the race cockpit, the plan and the analytics.
-// Deep links: /omyra?tab=race|plan|log|load|progress|streaks|map|fuel|coll, /omyra?plan=next (→ race).
+// Deep links: /omyra?tab=race|plan|log|load|progress|streaks|map|gear|fuel|coll, /omyra?plan=next (→ race).
 // Coll opens full-page (its own header, back to Omyra) from the round badge next to Log.
 export function OmyraHub() {
   const qc = useQueryClient();
@@ -114,6 +116,7 @@ export function OmyraHub() {
       {tab === "training" && <TrainingOverview onOpenRace={() => select("race")} />}
       {tab === "race" && <RaceCockpit />}
       {tab === "plan" && <OmyraTab />}
+      {tab === "gear" && <GearTab />}
       {tab === "fuel" && <FuelTab />}
       {tab === "streaks" && <ActivityStreaks />}
       {tab === "log" && (

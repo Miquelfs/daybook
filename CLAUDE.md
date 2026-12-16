@@ -294,6 +294,18 @@ between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
   (never in the API), any time control, then that game's puzzles; status in `data/chess_jobs/*.json`, polled by the page.
 - Still to come (SPEC §13): the weekly report, D6's health insights, D7 (Claude reviews). Engine bulk stays on the Mac.
 
+## Bikes (Gear)
+
+`domains/training/bikes.py`, `/gear/*` (proxy `app/api/gear/[...path]`), Omyra → **Gear** (before Fuel), a bike picker on every
+ride's page. A ride's bike = your pick (`activity_bikes`, NULL bike = not mine; "every ride of this trip" too) else the bike
+whose `used_from`…`used_to` covers the day — **narrowest window wins** (a rental beats the everyday bike, a new bike from its
+first day beats the old one); indoor/virtual rides get none unless picked. Computed on every read, never stored. Seeded once
+(`app_settings.bikes_seeded`): Megamo Jakar 30 ≤ 21 Aug 2025, Pinarello Razha from 22 Aug 2025, Taiwan Rental over the Taiwan
+block/trip. A bike's `weight_kg` + 1.5 kg kit is the estimated power's bike weight unless the ride sets one (`activity_gear`).
+Per bike: km/hours/climbing, speed overall / flat (< 8 m/km) / hilly (≥ 15 m/km), places (trip city, else the `location` life
+period), longest ride, km per month. Wrapped: a "bikes" card; an event's rides-since follow the bike whose `used_from` is
+within 30 days of it.
+
 ## Steps & Wrapped
 
 Steps: `domains/health/steps.py`, `GET /health/steps` → `/health/steps` (a drill-down from the Steps card in Health →

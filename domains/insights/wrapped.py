@@ -291,6 +291,25 @@ def cards(conn, occ: dict, chess_conn=None, today: date | None = None) -> list[d
         out.append(_card("sport", "You moved for", _fmt(a[1] / 3600), "hours", line,
                          sub=_vs(a[1], prev[0] if prev else None, what), items=items))
 
+    # Bikes
+    bk = _bike_rides(conn, s, e)
+    if bk:
+        per: dict = {}
+        for r in bk:
+            x = per.setdefault(r["bike_id"], {"km": 0.0, "secs": 0, "rides": 0})
+            x["km"] += (r["distance_meters"] or 0) / 1000
+            x["secs"] += r["secs"] or 0
+            x["rides"] += 1
+        names = {r[0]: r[1] for r in _q(conn, "SELECT id, name FROM bikes")}
+        order = sorted(per.items(), key=lambda kv: -kv[1]["km"])
+        top_id, top = order[0]
+        items = [{"label": names.get(i, "Bike"), "value": f"{_fmt(x['km'])} km · {x['rides']} rides"
+                  + (f" · {x['km'] / (x['secs'] / 3600):.1f} km/h" if x["secs"] else ""), "href": "/omyra?tab=gear"}
+                 for i, x in order]
+        out.append(_card("bikes", "Your bike of the year" if occ["kind"] in ("year", "birthday") else "Your bike",
+                         names.get(top_id, "Bike"), "", f"{_fmt(top['km'])} km · {top['rides']} rides",
+                         items=items[1:] if len(items) > 1 else [], href="/omyra?tab=gear"))
+
     # Sleep
     sl = _one(conn, "SELECT AVG(duration_seconds), AVG(score), COUNT(*) FROM sleep WHERE date BETWEEN ? AND ? AND duration_seconds > 3600", (s, e))
     if sl and sl[2] >= 7:
@@ -433,6 +452,30 @@ def cards(conn, occ: dict, chess_conn=None, today: date | None = None) -> list[d
     return out
 
 
+def _bike_rides(conn, s: str, e: str) -> list[dict]:
+    """Rides in the window that were on one of my bikes (domains/training/bikes)."""
+    try:
+        from domains.training.bikes import rides
+        return [r for r in rides(conn, s, e) if r["bike_id"]]
+    except sqlite3.OperationalError:                 # no bikes table yet
+        return []
+
+
+def _event_bike(conn, d: str):
+    """The bike whose use starts within 30 days of the event — "second bicycle" → that bike."""
+    a = (date.fromisoformat(d) - timedelta(days=30)).isoformat()
+    b = (date.fromisoformat(d) + timedelta(days=30)).isoformat()
+    return _one(conn, "SELECT * FROM bikes WHERE used_from BETWEEN ? AND ? ORDER BY abs(julianday(used_from) - julianday(?)) LIMIT 1",
+                (a, b, d))
+
+
+def _inline(sql: str, ids: list[str]) -> str:
+    """Bind ids into an IN (…) clause (ids are activity ids from our own DB, quoted)."""
+    for i in ids:
+        sql = sql.replace("?", "'" + str(i).replace("'", "''") + "'", 1)
+    return sql
+
+
 def _day_photo(conn, d: str) -> str | None:
     r = _one(conn, "SELECT photo_path FROM days WHERE date = ?", (d,))
     return f"/photos/{r[0]}" if r and r[0] else None
@@ -518,6 +561,11 @@ def event_cards(conn, occ: dict, today: date) -> list[dict]:
         kinds = RIDE_TYPES if occ["mode"] == "cycling" else RUN_TYPES
         s = d
         e = min(occ["end"], (today - timedelta(days=1)).isoformat())
+        bike = _event_bike(conn, d) if occ["mode"] == "cycling" else None
+        if bike:                                         # the bike this event brought: only its rides
+            ids = [r["id"] for r in _bike_rides(conn, s, e) if r["bike_id"] == bike["id"]]
+            kinds = f"id IN ({','.join('?' * len(ids))})" if ids else "0"
+            kinds = _inline(kinds, ids)
         t = _one(conn, f"""SELECT COUNT(*), SUM(COALESCE(moving_time_seconds, duration_seconds, 0)), SUM(COALESCE(distance_meters, 0)),
                                   SUM(COALESCE(elevation_gain_meters, 0)) FROM activities WHERE date BETWEEN ? AND ? AND {kinds} {DEDUP}""", (s, e))
         if t and t[0]:
@@ -529,7 +577,8 @@ def event_cards(conn, occ: dict, today: date) -> list[dict]:
             months = _q(conn, f"""SELECT substr(date, 1, 7) m, SUM(COALESCE(distance_meters, 0)) km FROM activities
                                   WHERE date BETWEEN ? AND ? AND {kinds} {DEDUP} GROUP BY m ORDER BY km DESC LIMIT 1""", (s, e))
             items = [{"label": "Biggest month", "value": f"{date.fromisoformat(months[0]['m'] + '-01').strftime('%B %Y')} · {_fmt(months[0]['km'] / 1000)} km"}] if months else []
-            out.append(_card("since", f"In the year since · {what}", _fmt(t[2] / 1000), "km", line, items=items))
+            out.append(_card("since", f"In the year since · {what}" + (f" on the {bike['name']}" if bike else ""),
+                             _fmt(t[2] / 1000), "km", line, items=items, href="/omyra?tab=gear" if bike else None))
             far = _one(conn, f"SELECT * FROM activities WHERE date BETWEEN ? AND ? AND {kinds} {DEDUP} ORDER BY distance_meters DESC LIMIT 1", (s, e))
             high = _one(conn, f"SELECT * FROM activities WHERE date BETWEEN ? AND ? AND {kinds} {DEDUP} ORDER BY elevation_gain_meters DESC LIMIT 1", (s, e))
             if far:
