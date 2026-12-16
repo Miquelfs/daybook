@@ -148,19 +148,12 @@ log "Syncing all-day wellness..."
 step wellness_sync python -m domains.health.garmin.wellness_sync
 step wellness_sync:today python -m domains.health.garmin.wellness_sync --date "$DATE" --force
 
-# Finalize the completed previous day. Once past midnight, Garmin holds the full
-# 00:00–23:59 of yesterday's intraday stress / Body Battery / HR — including the
-# late-evening hours that were logged after the last same-day sync. The regular
-# syncs above SKIP a day whose row already exists, so without this force the tail
-# of yesterday would never be pulled and the graph would stay short. Run it in
-# the early-morning window. Gated to < 08:00 so it fires whether the cron runs
-# hourly (00–07) or as a single morning run around 07:00; it's idempotent
-# (INSERT OR REPLACE) so repeats within the window are harmless.
-if [[ "$HOUR" -lt 8 ]]; then
-  log "Finalizing yesterday's completed day (forced re-sync)..."
-  step wellness_sync:finalize python -m domains.health.garmin.wellness_sync --date "$YESTERDAY" --force
-  step intraday_hr_sync:finalize python -m domains.health.garmin.intraday_hr_sync --date "$YESTERDAY" --force
-fi
+# Finish the last two days. The regular syncs above skip a day that already has rows, so the
+# evening logged after the last same-day sync only arrives through this. The watch uploads via
+# the phone — often only once it's picked up in the morning — so this isn't tied to an hour: every
+# run re-fetches a finished day whose stress / HR still stops before 23:30, and stops once it's in.
+step wellness_sync:finalize python -m domains.health.garmin.wellness_sync --tails 2
+step intraday_hr_sync:finalize python -m domains.health.garmin.intraday_hr_sync --tails 2
 
 # AI: morning brief (requires Ollama at OLLAMA_HOST; skips gracefully otherwise).
 # Right after Garmin + weather + wellness — everything it reads — so the slower jobs below

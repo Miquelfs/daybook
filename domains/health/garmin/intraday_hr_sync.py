@@ -137,20 +137,29 @@ def main() -> None:
                         help="Sync the last N days")
     parser.add_argument("--force", action="store_true",
                         help="Re-sync even if data already exists")
+    parser.add_argument("--tails", type=int, default=0,
+                        help="Re-fetch the last N finished days whose HR stops before 23:30")
     args = parser.parse_args()
 
     conn = get_connection()
     _ensure_table(conn)
 
-    client = get_client()
-
-    if args.backfill_days > 0:
+    if args.tails > 0:
+        from domains.health.garmin.tails import short_days
+        dates = short_days(conn, "intraday_hr", args.tails)
+        if not dates:
+            print("No short days: every recent day reaches the evening")
+            conn.close()
+            return
+        args.force = True
+    elif args.backfill_days > 0:
         today = date.today()
         dates = [(today - timedelta(days=i)).isoformat() for i in range(args.backfill_days, 0, -1)]
     else:
         target = args.date or (date.today() - timedelta(days=1)).isoformat()
         dates = [target]
 
+    client = get_client()
     total = 0
     for d in dates:
         total += sync_date(client, conn, d, force=args.force)
