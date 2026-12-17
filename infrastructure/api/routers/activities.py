@@ -755,6 +755,9 @@ def patch_activity(
         updates["user_notes"] = body.user_notes
     if body.user_rating is not None:
         updates["user_rating"] = body.user_rating
+    if body.name is not None:
+        from domains.health.activity_names import rename
+        rename(conn, activity_id, body.name)
 
     if updates:
         set_clause = ", ".join(f"{k}=?" for k in updates) + ", updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')"
@@ -763,6 +766,7 @@ def patch_activity(
             [*updates.values(), activity_id],
         )
         conn.commit()
+    if updates or body.name is not None:
         row = conn.execute("SELECT * FROM activities WHERE id=?", (activity_id,)).fetchone()
 
     stream_rows = conn.execute(
@@ -774,8 +778,10 @@ def patch_activity(
     splits = _splits(conn, activity_id)
     computed = _computed_metrics(conn, activity_id)
 
+    from domains.health.activity_names import original as _named_from
     return ActivityDetail(
         **_row_to_summary(row).__dict__,
+        renamed_from=_named_from(conn, activity_id),
         polyline=row["polyline"],
         raw_payload=row["raw_payload"],
         streams=streams,
@@ -948,8 +954,10 @@ def get_activity(
     plan_session, fueling_log = _linked_plan_session(conn, activity_id)
     from domains.health.fit_import import status as fit_import_status
 
+    from domains.health.activity_names import original as _named_from
     return ActivityDetail(
         **_row_to_summary(row).__dict__,
+        renamed_from=_named_from(conn, activity_id),
         polyline=row["polyline"],
         raw_payload=row["raw_payload"],
         streams=streams,

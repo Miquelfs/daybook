@@ -222,6 +222,8 @@ def repair(conn: sqlite3.Connection, since: str | None = None, log=None) -> dict
         except sqlite3.OperationalError as e:
             if log:
                 log(f"training load not recomputed: {e}")
+    from domains.health.activity_names import reapply
+    reapply(conn)                    # your names back on rows a resync replaced
     conn.commit()
     out = {"redated": len(moved), "twins_merged": len(twins), "sessions_relinked": relinked}
     if log and (moved or twins):

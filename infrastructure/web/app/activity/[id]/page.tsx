@@ -4,6 +4,7 @@ import type { ActivityDetail, ActivityComputedMetrics, ActivityAnalysis, Activit
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ActivityHero } from "@/components/activity/ActivityHero";
+import { ActivityTitle } from "@/components/activity/ActivityTitle";
 import { HighlightsCard } from "@/components/activity/HighlightsCard";
 import { RideProfileCard } from "@/components/activity/RideProfileCard";
 import { ActivityWind } from "@/components/ActivityWind";
@@ -300,7 +301,7 @@ export default async function ActivityPage({ params }: Props) {
       {/* Hero: route banner, who/what/when, the headline numbers */}
       <ActivityHero
         icon={activityIcon(isGym ? "strength_training" : activity.activity_type)}
-        title={title}
+        title={<ActivityTitle id={activity.id} title={title} name={activity.name} renamedFrom={activity.renamed_from} />}
         typeLabel={typeLabel}
         color={sportColor}
         when={`${new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}${

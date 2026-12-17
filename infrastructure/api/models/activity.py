@@ -41,6 +41,7 @@ class SegmentEffortOut(BaseModel):
 class ActivityPatch(BaseModel):
     user_notes: str | None = None
     user_rating: int | None = None
+    name: str | None = None              # your name for it; "" = back to the one it came with
 
 
 class ActivityCreate(BaseModel):
@@ -117,6 +118,7 @@ class TennisSessionWrite(BaseModel):
 
 
 class ActivityDetail(ActivitySummary):
+    renamed_from: str | None = None      # the name it came with (Garmin's), when you renamed it
     polyline: str | None = None
     raw_payload: str | None = None
     streams: dict[str, str] = {}         # stream_type → JSON array string

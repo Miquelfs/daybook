@@ -145,6 +145,13 @@ before Overland uploads is placed on the next read. Dropped photos group into mo
 renders it; `book.py` renders the same story as a standalone HTML book (inline SVG map, no tiles/scripts) and
 the export zip (index.html + photos/ + route.gpx + trip.json) — keep the export dependency-free.
 
+## Transfers (money.db)
+
+A Transfer typed in the add sheet asks **From** and **To** and saves one movement as two rows (`POST /money/transactions` with
+`to_account`): −amount on From, +amount on To, linked by `source_id` `transfer:<uuid>:out` / `:in`. Deleting one leg deletes
+both; editing its date / name / notes / amount moves the other (amount with the opposite sign). A Transfer without `to_account`
+is still a single signed row (old entries, bank-statement mirrors).
+
 ## Bank statements & vehicles (money.db)
 
 Expenses are still typed by hand — that habit is the point. A bank export (CSV / XLSX / XLS; PDF via Claude) is only a
@@ -188,6 +195,10 @@ stored rows, merges a workout recorded on two Garmin devices into the one from t
 sport (`activity_duplicates` keeps the dropped copy so a resync skips it), re-matches plan sessions on the changed
 days (`domains/training/autolink.py`) and recomputes training load from there. Estimated ride power uses a per-ride
 bike + luggage weight (`activity_gear`, default 10 kg; set per ride or per trip from the power card).
+
+Renaming: the pencil next to an activity's title (`PATCH /activities/{id}` `{name}`, "" = back to Garmin's). Your name is kept in
+`activity_names` (with the original) and written onto `activities.name`, so every page reads it as-is; a Garmin resync replaces
+the whole row, so `repair()` re-applies it (`activity_names.reapply`).
 
 Trainer-app rides without the watch (MyWhoosh …): `domains/health/trainer_import.py` makes a `source='trainer'`,
 `indoor_cycling` activity from the .fit alone (`POST /activities/import-fit`, the Omyra **+ Add** sheet, also in the Log tab) or from

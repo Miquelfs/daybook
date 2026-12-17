@@ -17,7 +17,7 @@ function split(v: string): { value: string; unit?: string } {
 export function ActivityHero({
   icon, title, typeLabel, when, source, strava, plan, route, stats, chips, polyline, newRoad, newKm, children,
 }: {
-  icon: string; title: string; typeLabel: string; color?: string; when: string; source: string | null;
+  icon: string; title: React.ReactNode; typeLabel: string; color?: string; when: string; source: string | null;
   strava?: boolean; plan?: { label: string; href: string } | null;
   /** the Coll route this ride followed */
   route?: { label: string; href: string } | null;
@@ -45,8 +45,8 @@ export function ActivityHero({
       <div className="p-4 sm:p-5">
         <div className="flex items-center gap-3">
           <span className="text-3xl leading-none">{icon}</span>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-semibold tracking-tight truncate">{title}</h1>
+          <div className="min-w-0 flex-1">
+            {typeof title === "string" ? <h1 className="text-2xl font-semibold tracking-tight truncate">{title}</h1> : title}
             <p className="text-xs text-[#71717A] mt-0.5">
               {when}{source === "coll"
                 ? <span className="inline-flex items-center gap-1 align-middle"> · <CollMark size={12} /> Coll</span>

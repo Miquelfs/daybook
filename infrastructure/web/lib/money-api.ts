@@ -231,9 +231,11 @@ export type TransactionCreate = {
   account?: string;
   notes?: string;
   vehicle_id?: number;   // a car / scooter cost; 0 on a patch clears it
+  /** Transfer in one go: `account` = from (−), `to_account` = to (+) → two linked rows. */
+  to_account?: string;
 };
 
-export type TransactionPatch = Partial<Omit<TransactionCreate, "date"> & { date: string }>;
+export type TransactionPatch = Partial<Omit<TransactionCreate, "date" | "to_account"> & { date: string }>;
 
 export type MerchantSuggestion = {
   name: string;

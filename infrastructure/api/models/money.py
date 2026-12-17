@@ -14,6 +14,9 @@ class TransactionCreate(BaseModel):
     notes: Optional[str] = None
     source_id: Optional[str] = None  # external dedup key (e.g. FinanceKit tx UUID)
     vehicle_id: Optional[int] = None  # a car / scooter cost (Vehicles)
+    # A Transfer between two of your accounts in one go: `account` is where it leaves (−), `to_account` where it
+    # arrives (+). Two rows, linked by source_id "transfer:<uuid>:out" / ":in" (delete / edit one → both).
+    to_account: Optional[str] = None
 
 
 class TransactionOut(BaseModel):

@@ -200,6 +200,8 @@ export type FuelingLog = {
 };
 
 export type ActivityDetail = Activity & {
+  /** The name it came with (Garmin's), when you renamed it; PATCH {name: ""} goes back to it. */
+  renamed_from?: string | null;
   /** JSON; for a Coll ride: {source: "coll", ride_id, course: {id, name, how} | null, …} */
   raw_payload?: string | null;
   moving_time_seconds: number | null;

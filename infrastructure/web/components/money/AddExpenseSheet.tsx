@@ -29,6 +29,7 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
   const [subcategory, setSubcategory] = useState("");
   const [merchant, setMerchant] = useState("");
   const [account, setAccount] = useState(presetAccount ?? (meta.defaults.account || ""));
+  const [toAccount, setToAccount] = useState("");
   const [txDate, setTxDate] = useState(date);
   const [notes, setNotes] = useState("");
   const [vehicleId, setVehicleId] = useState<number | null>(null);
@@ -100,6 +101,8 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
 
   // Your car / scooter, offered on a Transportation expense so its cost lands on that vehicle.
   const isTransport = activeCategory === "Transportation";
+  // A Transfer is one movement between two of your accounts: From (−) and To (+), saved as two linked rows.
+  const isTransfer = activeCategory === "Transfer";
   const { data: vehicles = [] } = useQuery({
     queryKey: ["vehicles"],
     queryFn: () => vehiclesApi.list(),
@@ -128,6 +131,7 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
       setSubcategory("");
       setMerchant("");
       setAccount(presetAccount ?? (meta.defaults.account || ""));
+      setToAccount("");
       setTxDate(date);
       setNotes("");
       setTicket([]);
@@ -158,9 +162,10 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
     mutationFn: async () => {
       const txn = await moneyApi.addTransaction({
         date: txDate,
-        name: merchant.trim() || (customCategory.trim() || category),
+        name: merchant.trim() || (isTransfer ? `${account.trim()} → ${toAccount.trim()}` : (customCategory.trim() || category)),
         amount: parseFloat(amount),
-        sign,
+        sign: isTransfer ? "-" : sign,
+        to_account: isTransfer ? toAccount.trim() : undefined,
         category: customCategory.trim() || category,
         subcategory: subcategory.trim() || undefined,
         account: account || undefined,
@@ -186,7 +191,39 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
     },
   });
 
-  const canSave = !isPending && !ticketError && !!merchant.trim() && !isNaN(parseFloat(amount)) && parseFloat(amount) > 0;
+  const transferOk = !!account.trim() && !!toAccount.trim() && account.trim() !== toAccount.trim();
+  const canSave = !isPending && !ticketError && (isTransfer ? transferOk : !!merchant.trim())
+    && !isNaN(parseFloat(amount)) && parseFloat(amount) > 0;
+
+  function accountPicker(value: string, onPick: (a: string) => void, exclude?: string) {
+    return (
+      <>
+        {meta.accounts.length > 0 && (
+          <div className="flex gap-2 flex-wrap mb-3">
+            {meta.accounts.filter((a) => a !== exclude).map((acc) => {
+              const colors = accountBadgeClass(acc);
+              const isSelected = value === acc;
+              return (
+                <button key={acc} type="button" onClick={() => onPick(acc)}
+                  className={`text-xs px-3 py-1.5 rounded-full border transition-all ${
+                    isSelected
+                      ? `${colors.bg} ${colors.text} border-transparent ring-2 ring-white/20`
+                      : `${colors.bg} ${colors.text} border-transparent opacity-40 hover:opacity-70`
+                  }`}>
+                  {acc}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {/* Free-text so a brand-new account can be used straight from the entry
+            sheet — the account is created implicitly by the first transaction,
+            and can be given a type later in Portfolio → Manage accounts. */}
+        <input type="text" value={value} onChange={(e) => onPick(e.target.value)} placeholder="Type a new account…"
+          className="w-full bg-[#18181B] border border-[#27272A] rounded-xl px-4 py-2.5 text-base sm:text-sm text-[#FAFAFA] placeholder:text-[#3F3F46] outline-none focus:border-[#52525B]" />
+      </>
+    );
+  }
 
   if (!isOpen) return null;
 
@@ -213,6 +250,7 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
         <div className="px-6 py-5 flex flex-col gap-5">
           {/* Amount + sign */}
           <div className="flex items-center gap-3">
+            {!isTransfer && (
             <div className="flex rounded-lg border border-[#27272A] overflow-hidden shrink-0">
               <button
                 type="button"
@@ -237,6 +275,7 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
                 +
               </button>
             </div>
+            )}
             <div className="flex items-center gap-1 flex-1 min-w-0 bg-[#18181B] border border-[#27272A] rounded-xl px-4 py-3">
               <span className="text-2xl font-light text-[#71717A]">€</span>
               <input
@@ -254,13 +293,15 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
 
           {/* Merchant — first so autocomplete can pre-fill category */}
           <div>
-            <label className="text-xs text-[#52525B] uppercase tracking-widest mb-2 block">Where / Who</label>
+            <label className="text-xs text-[#52525B] uppercase tracking-widest mb-2 block">
+              {isTransfer ? <>Description <span className="normal-case text-[#3F3F46]">(optional)</span></> : "Where / Who"}
+            </label>
             <input
               type="text"
               value={merchant}
               onChange={(e) => setMerchant(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && canSave && save()}
-              placeholder="e.g. Mercadona, Bar Tony…"
+              placeholder={isTransfer ? "e.g. Savings, rent pot…" : "e.g. Mercadona, Bar Tony…"}
               className="w-full bg-[#18181B] border border-[#27272A] rounded-xl px-4 py-3 text-base text-[#FAFAFA] placeholder:text-[#3F3F46] outline-none focus:border-[#52525B]"
             />
             {suggestions.length > 0 && merchant.length >= 1 && (
@@ -364,42 +405,33 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
             </div>
           )}
 
-          {/* Account */}
-          <div>
-            <label className="text-xs text-[#52525B] uppercase tracking-widest mb-2 block">Account</label>
-            {meta.accounts.length > 0 && (
-              <div className="flex gap-2 flex-wrap mb-3">
-                {meta.accounts.map((acc) => {
-                  const colors = accountBadgeClass(acc);
-                  const isSelected = account === acc;
-                  return (
-                    <button
-                      key={acc}
-                      type="button"
-                      onClick={() => setAccount(acc)}
-                      className={`text-xs px-3 py-1.5 rounded-full border transition-all ${
-                        isSelected
-                          ? `${colors.bg} ${colors.text} border-transparent ring-2 ring-white/20`
-                          : `${colors.bg} ${colors.text} border-transparent opacity-40 hover:opacity-70`
-                      }`}
-                    >
-                      {acc}
-                    </button>
-                  );
-                })}
+          {/* Account — or From / To for a transfer */}
+          {isTransfer ? (
+            <div className="flex flex-col gap-4">
+              <div>
+                <label className="text-xs text-[#52525B] uppercase tracking-widest mb-2 block">From <span className="normal-case text-[#3F3F46]">(money leaves)</span></label>
+                {accountPicker(account, setAccount)}
               </div>
-            )}
-            {/* Free-text so a brand-new account can be used straight from the entry
-                sheet — the account is created implicitly by the first transaction,
-                and can be given a type later in Portfolio → Manage accounts. */}
-            <input
-              type="text"
-              value={account}
-              onChange={(e) => setAccount(e.target.value)}
-              placeholder="Type a new account…"
-              className="w-full bg-[#18181B] border border-[#27272A] rounded-xl px-4 py-2.5 text-base sm:text-sm text-[#FAFAFA] placeholder:text-[#3F3F46] outline-none focus:border-[#52525B]"
-            />
-          </div>
+              <div>
+                <label className="text-xs text-[#52525B] uppercase tracking-widest mb-2 block">To <span className="normal-case text-[#3F3F46]">(money arrives)</span></label>
+                {accountPicker(toAccount, setToAccount, account)}
+              </div>
+              {transferOk && !isNaN(parseFloat(amount)) && parseFloat(amount) > 0 && (
+                <p className="text-xs text-[#71717A]">
+                  Two lines: <span className="text-rose-400 tabular-nums">−€{parseFloat(amount).toFixed(2)}</span> on {account.trim()} ·{" "}
+                  <span className="text-emerald-400 tabular-nums">+€{parseFloat(amount).toFixed(2)}</span> on {toAccount.trim()}
+                </p>
+              )}
+              {account.trim() && account.trim() === toAccount.trim() && (
+                <p className="text-xs text-rose-400">From and To are the same account.</p>
+              )}
+            </div>
+          ) : (
+            <div>
+              <label className="text-xs text-[#52525B] uppercase tracking-widest mb-2 block">Account</label>
+              {accountPicker(account, setAccount)}
+            </div>
+          )}
 
           {/* Date + Notes in a row */}
           <div className="grid grid-cols-2 gap-3">
@@ -492,7 +524,7 @@ export function AddExpenseSheet({ date, isOpen, onClose, meta, account: presetAc
               className="w-full py-3.5 rounded-xl bg-[#F59E0B] text-[#09090B] font-semibold flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
             >
               {isPending ? <Loader size={18} className="animate-spin" /> : <Check size={18} />}
-              Save transaction
+              {isTransfer ? "Save transfer" : "Save transaction"}
             </button>
           )}
         </div>

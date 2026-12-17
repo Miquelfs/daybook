@@ -118,6 +118,9 @@ def create_transaction(body: TransactionCreate, conn: DB):
     txn_id = "local-" + str(uuid.uuid4())
     txn_type = classify(body.category)
 
+    if txn_type == "Transfer" and body.to_account and body.to_account.strip():
+        return _create_transfer_pair(conn, body)
+
     # Apply sign convention: Expense default negative, but "+" sign means reimbursement (positive)
     if txn_type == "Expense":
         stored_amount = abs(body.amount) if body.sign == "+" else -abs(body.amount)
@@ -146,6 +149,40 @@ def create_transaction(body: TransactionCreate, conn: DB):
             return _row_to_txn(existing)
     row = conn.execute("SELECT * FROM transactions WHERE id=?", (txn_id,)).fetchone()
     return _row_to_txn(row)
+
+
+TRANSFER_PREFIX = "transfer:"
+
+
+def _create_transfer_pair(conn, body: TransactionCreate) -> TransactionOut:
+    """One transfer, two rows: −amount on `account`, +amount on `to_account`. Returns the outgoing row."""
+    src, dst = (body.account or "").strip(), body.to_account.strip()
+    if not src or src == dst:
+        raise HTTPException(status_code=422, detail="Pick two different accounts")
+    pair = str(uuid.uuid4())
+    out_id = "local-" + str(uuid.uuid4())
+    for tid, acc, amt, leg in ((out_id, src, -abs(body.amount), "out"),
+                               ("local-" + str(uuid.uuid4()), dst, abs(body.amount), "in")):
+        conn.execute(
+            """INSERT INTO transactions
+                 (id, source, notion_id, date, name, amount, account, category,
+                  subcategory, transaction_type, notes, source_id, vehicle_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (tid, "local", None, body.date, body.name, amt, acc, body.category, body.subcategory,
+             "Transfer", body.notes, f"{TRANSFER_PREFIX}{pair}:{leg}", None))
+    conn.commit()
+    return _row_to_txn(conn.execute("SELECT * FROM transactions WHERE id=?", (out_id,)).fetchone())
+
+
+def _transfer_twin(conn, row) -> Optional[str]:
+    """The other leg of a transfer made in one go, if this row is one."""
+    sid = row["source_id"] if "source_id" in row.keys() else None
+    if not sid or not sid.startswith(TRANSFER_PREFIX):
+        return None
+    base, _, leg = sid.rpartition(":")
+    twin = conn.execute("SELECT id FROM transactions WHERE source_id=? AND deleted_at IS NULL",
+                        (f"{base}:{'in' if leg == 'out' else 'out'}",)).fetchone()
+    return twin[0] if twin else None
 
 
 @router.get("/transactions", response_model=list[TransactionOut])
@@ -232,6 +269,15 @@ def patch_transaction(txn_id: str, body: TransactionPatch, conn: DB):
         f"UPDATE transactions SET {set_clause} WHERE id = ?",
         (*updates.values(), txn_id),
     )
+    # A paired transfer stays one movement: date, name, notes and the amount (opposite sign) follow.
+    twin = _transfer_twin(conn, row)
+    if twin:
+        shared = {k: v for k, v in updates.items() if k in ("date", "name", "notes", "subcategory", "updated_at", "source")}
+        if "amount" in updates:
+            shared["amount"] = -updates["amount"]
+        if shared:
+            conn.execute(f"UPDATE transactions SET {', '.join(f'{k} = ?' for k in shared)} WHERE id = ?",
+                         (*shared.values(), twin))
     conn.commit()
     return _row_to_txn(conn.execute("SELECT * FROM transactions WHERE id=?", (txn_id,)).fetchone())
 
@@ -239,14 +285,16 @@ def patch_transaction(txn_id: str, body: TransactionPatch, conn: DB):
 @router.delete("/transactions/{txn_id}")
 def delete_transaction(txn_id: str, conn: DB):
     row = conn.execute(
-        "SELECT id FROM transactions WHERE id=? AND deleted_at IS NULL", (txn_id,)
+        "SELECT * FROM transactions WHERE id=? AND deleted_at IS NULL", (txn_id,)
     ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Transaction not found")
-    conn.execute(
-        "UPDATE transactions SET deleted_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), source='local' WHERE id=?",
-        (txn_id,),
-    )
+    twin = _transfer_twin(conn, row)           # a transfer made in one go goes as one
+    for tid in filter(None, (txn_id, twin)):
+        conn.execute(
+            "UPDATE transactions SET deleted_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), source='local' WHERE id=?",
+            (tid,),
+        )
     conn.commit()
     return {"status": "deleted"}
 
