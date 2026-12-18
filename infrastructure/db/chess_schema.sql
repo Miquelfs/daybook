@@ -52,6 +52,32 @@ CREATE TABLE IF NOT EXISTS games (
 CREATE INDEX IF NOT EXISTS idx_chess_games_tc ON games(time_control, end_time);
 CREATE INDEX IF NOT EXISTS idx_chess_games_day ON games(local_date);
 
+-- Games from Lichess — only to make puzzles from (the engine + puzzle builder read them next to `games`).
+-- Kept out of `games` on purpose: ratings, the plan, the pre-game check, the checklist, progress and the
+-- Wrapped are chess.com only. Fetched on the Pi by the hourly chess_lichess step (domains/chess/sources/lichess.py).
+CREATE TABLE IF NOT EXISTS lichess_games (
+    url           TEXT PRIMARY KEY,     -- https://lichess.org/<id>
+    account       TEXT NOT NULL,        -- my Lichess username
+    end_time      INTEGER NOT NULL,     -- unix seconds (lastMoveAt)
+    start_utc     TEXT,
+    speed         TEXT,                 -- rapid / classical
+    time_control  TEXT,                 -- "600", "600+5" (same shape as chess.com's)
+    rated         INTEGER,
+    my_color      TEXT,
+    my_rating     INTEGER,
+    opp_rating    INTEGER,
+    opp_name      TEXT,
+    result        TEXT,                 -- win / loss / draw
+    how           TEXT,                 -- Lichess status (mate, resign, outoftime, draw, …)
+    opening       TEXT,
+    n_moves       INTEGER,
+    my_clock_end  REAL,
+    pgn           TEXT,
+    local_date    TEXT,
+    fetched_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_lichess_games_day ON lichess_games(local_date);
+
 -- Which monthly archives are complete, and the ETag of the last read (a 304 costs nothing).
 CREATE TABLE IF NOT EXISTS fetched_months (
     account    TEXT NOT NULL,

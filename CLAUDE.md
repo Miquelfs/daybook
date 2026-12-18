@@ -296,6 +296,10 @@ between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
 - **Lichess (D6)** `domains/chess/sources/lichess.py`: `LICHESS_TOKEN` (scope puzzle:read) in the Pi's `.env` (not synced).
   `GET /api/puzzle/activity` → `lichess_puzzle_activity` (themes, local day) + puzzle rating → `rating_snapshots`;
   hourly `step chess_lichess` (also stores today's checklist), and pulled on opening /chess/today and the gate (≤ every 90 s).
+  My Lichess **games** (rapid + classical, standard) → `lichess_games` on the same hourly step (`GET /api/games/user/<me>`,
+  username from `/api/account`; not on the 90 s quick pull) — **only for puzzles**: `analysis/run.pending` and
+  `puzzles/build.candidates` read them next to `games` (puzzle `source = 'lichess'`). Never into `games`: rating, plan, gate,
+  checklist, progress and Wrapped stay chess.com only (they all join `games`).
 - **Pages**: tabs Today (`/chess`: rating vs the plan's path — Quarter / To 2000 —, the checklist, your games with Sync) ·
   Progress (`/chess/progress`: blunders/punish/clock against the checkpoint, the tick = where the plan expects you today;
   habits, one-more-game cost, chains, gate) · Puzzles. **Game review** `/chess/games/{chess.com id}` (`domains/chess/review.py`):

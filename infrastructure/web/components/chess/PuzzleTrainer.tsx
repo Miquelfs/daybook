@@ -315,7 +315,7 @@ export function PuzzleTrainer() {
           <Panel className="p-4 space-y-2">
             <p className="text-sm font-medium">{p.my_color === "white" ? "White" : "Black"} to move: find the best move</p>
             <p className="text-xs text-[#71717A]">
-              Your game, {p.game_date}, move {p.move_no} · <a href={p.url} target="_blank" rel="noreferrer" className="hover:text-[#A1A1AA]">open on chess.com ↗</a>
+              Your game, {p.game_date}, move {p.move_no} · <a href={p.url} target="_blank" rel="noreferrer" className="hover:text-[#A1A1AA]">open on {p.url.includes("lichess.org") ? "Lichess" : "chess.com"} ↗</a>
             </p>
             <div className="flex flex-wrap gap-1.5">
               <Chip>{KIND[p.kind]}</Chip>

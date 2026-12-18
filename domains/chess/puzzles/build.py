@@ -1,6 +1,7 @@
 """My analysed mistakes → puzzles (SPEC §7.1). Port of ~/Desktop/chess/build_puzzles.py.
 
-Candidates: my moves labelled mistake/blunder, and missed mates, from games since PUZZLES_SINCE (older
+Candidates: my moves labelled mistake/blunder, and missed mates, from games since PUZZLES_SINCE — chess.com
+and Lichess (`lichess_games`) alike; `source` says which (older
 positions aren't my current habits). Stockfish scores EVERY legal move (profile `puzzle`), so the
 trainer knows exactly which answers count; a position is kept only if
   - the best move holds (best_cp ≥ −150), and
@@ -56,7 +57,8 @@ def themes_of(m: dict, kind: str, best_mate: int | None) -> list[str]:
 def candidates(con: sqlite3.Connection, since: str = PUZZLES_SINCE, url: str | None = None) -> list[dict]:
     rows = con.execute("""
         SELECT m.*, g.pgn, g.my_color, g.local_date AS game_date
-        FROM moves m JOIN games g USING (url)
+        FROM moves m JOIN (SELECT url, pgn, my_color, local_date, end_time FROM games
+                           UNION ALL SELECT url, pgn, my_color, local_date, end_time FROM lichess_games) g USING (url)
         WHERE m.run_key LIKE 'metrics·%' AND (g.local_date >= ? OR g.url = ?) AND (? IS NULL OR g.url = ?)
           AND (m.label IN ('mistake', 'blunder') OR (m.cp_before >= 9000 AND m.cp_after < 9000))
           AND NOT EXISTS (SELECT 1 FROM puzzle_candidates_done d WHERE d.url = m.url AND d.ply = m.ply)
@@ -111,7 +113,7 @@ def build_one(evaluate, m: dict, run_key: str) -> tuple[dict | None, dict]:
         "best_cp": f["best_cp"], "accepted": json.dumps(f["accepted"]),
         "solution": json.dumps(scored[0]["pv"][:7]), "refutation": m["reply_line"], "kind": kind,
         "themes": json.dumps(themes_of(m, kind, scored[0]["mate"])), "phase": m["phase"],
-        "game_date": m["game_date"], "source": "own", "run_key": run_key,
+        "game_date": m["game_date"], "source": "lichess" if m["url"].startswith("https://lichess.org/") else "own", "run_key": run_key,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "analysis": json.dumps(scored),
     }

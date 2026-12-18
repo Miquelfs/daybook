@@ -1,4 +1,5 @@
-"""Analyse the rated 10|0 games that have no metrics run yet (SPEC §6.3–6.4).
+"""Analyse the rated 10|0 games that have no metrics run yet (SPEC §6.3–6.4) — and my Lichess
+rapid/classical games (`lichess_games`), which only feed the puzzles.
 
     python -m domains.chess.analysis.run                     # Pi, nightly: single engine, stops after 12 min
     python -m domains.chess.analysis.run --workers 4 --all   # Mac backfill (make chess-analyse): every game
@@ -27,16 +28,20 @@ def pending(con: sqlite3.Connection, limit: int | None = None, since: str | None
             url: str | None = None) -> list[dict]:
     """Newest first, so the nightly cap always covers the latest games. `url`: just that game, any time
     control (the review page's "Analyse now")."""
+    todo = "NOT EXISTS (SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%')"
     if url:
         return [dict(r) for r in con.execute(
-            f"SELECT {GAME_COLS} FROM games g WHERE url = ? AND pgn IS NOT NULL AND n_moves > 0 AND NOT EXISTS "
-            f"(SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%')", (url,))]
-    sql = (f"SELECT {GAME_COLS} FROM games g WHERE {TEN} AND n_moves > 0 AND pgn IS NOT NULL "
-           f"AND COALESCE(local_date, date(end_time, 'unixepoch')) >= ? AND NOT EXISTS "
-           f"(SELECT 1 FROM game_metrics m WHERE m.url = g.url AND m.run_key LIKE 'metrics·%') ORDER BY end_time DESC")
+            f"SELECT {GAME_COLS} FROM games g WHERE url = ? AND pgn IS NOT NULL AND n_moves > 0 AND {todo} "
+            f"UNION ALL SELECT {GAME_COLS} FROM lichess_games g WHERE url = ? AND pgn IS NOT NULL AND n_moves > 0 AND {todo}",
+            (url, url))]
+    sql = (f"SELECT {GAME_COLS}, end_time FROM games g WHERE {TEN} AND n_moves > 0 AND pgn IS NOT NULL "
+           f"AND COALESCE(local_date, date(end_time, 'unixepoch')) >= ? AND {todo} "
+           f"UNION ALL SELECT {GAME_COLS}, end_time FROM lichess_games g WHERE n_moves > 0 AND pgn IS NOT NULL "
+           f"AND COALESCE(local_date, date(end_time, 'unixepoch')) >= ? AND {todo} ORDER BY end_time DESC")
     if limit:
         sql += f" LIMIT {int(limit)}"
-    return [dict(r) for r in con.execute(sql, (since or "0000",))]
+    since = since or "0000"
+    return [dict(r) for r in con.execute(sql, (since, since))]
 
 
 def store(con: sqlite3.Connection, rows: list[dict], metrics: dict) -> None:
