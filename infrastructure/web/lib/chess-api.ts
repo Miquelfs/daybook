@@ -11,7 +11,15 @@ export type ChessGame = {
   opening: string | null; n_moves: number | null; my_clock_end: number | null; duration_s: number | null;
   session_pos: number | null; loss_streak: number | null;
   id: string; blunders?: number | null; mistakes?: number | null; has_lesson?: boolean;
+  site?: "chesscom" | "lichess";
 };
+
+/** "600" → 10|0, "600+5" → 10|5; anything else falls back to the site's label (blitz, rapid …). */
+export function tcLabel(g: Pick<ChessGame, "time_control" | "time_class">): string | null {
+  const m = /^(\d+)(?:\+(\d+))?$/.exec(g.time_control ?? "");
+  if (m && Number(m[1]) % 60 === 0) return `${Number(m[1]) / 60}|${m[2] ?? 0}`;
+  return g.time_class;
+}
 
 export type ChainRow = { key: "first" | "after_win" | "after_1_loss" | "after_2_losses"; games: number; score: number | null };
 

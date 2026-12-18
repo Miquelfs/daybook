@@ -299,7 +299,8 @@ between Omyra and Health (knight), Plan area `chess`, goal metric `chess_rapid`.
   My Lichess **games** (rapid + classical, standard) → `lichess_games` on the same hourly step (`GET /api/games/user/<me>`,
   username from `/api/account`; not on the 90 s quick pull) — **only for puzzles**: `analysis/run.pending` and
   `puzzles/build.candidates` read them next to `games` (puzzle `source = 'lichess'`). Never into `games`: rating, plan, gate,
-  checklist, progress and Wrapped stay chess.com only (they all join `games`).
+  checklist, progress and Wrapped stay chess.com only (they all join `games`). They are also listed in "Your games" on /chess (tagged Lichess, `recent_games(lichess=True)`) and open
+  in the game review (`review.find` falls back to `lichess_games`; prev/next stay on the same site; no lesson-first fold).
 - **Pages**: tabs Today (`/chess`: rating vs the plan's path — Quarter / To 2000 —, the checklist, your games with Sync) ·
   Progress (`/chess/progress`: blunders/punish/clock against the checkpoint, the tick = where the plan expects you today;
   habits, one-more-game cost, chains, gate) · Puzzles. **Game review** `/chess/games/{chess.com id}` (`domains/chess/review.py`):

@@ -87,6 +87,28 @@ class LichessGamesTest(unittest.TestCase):
         c = candidates(con, since="2026-12-01")
         self.assertEqual([(x["url"], x["ply"], x["my_color"]) for x in c], [(row["url"], 5, "white")])
 
+    def test_listed_and_reviewed_next_to_chesscom(self):
+        from domains.chess import review, summary
+        con = db()
+        for gid, ms in (("abcd1234", 1_766_000_000_000), ("efgh5678", 1_766_200_000_000)):
+            row = lichess.parse_game(game(gid, last_ms=ms), "miqf", {})
+            con.execute(f"INSERT INTO lichess_games ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                        list(row.values()))
+        con.execute("""INSERT INTO games (url, account, end_time, time_class, time_control, my_color, result, pgn, n_moves)
+                       VALUES ('https://www.chess.com/game/live/111', 'miqf', 1766100000, 'rapid', '600', 'black',
+                               'loss', ?, 3)""", (PGN,))
+        mixed = summary.recent_games(con, 12, lichess=True)
+        self.assertEqual([(g["id"], g["site"]) for g in mixed],
+                         [("efgh5678", "lichess"), ("111", "chesscom"), ("abcd1234", "lichess")])
+        self.assertEqual(mixed[0]["time_class"], "rapid")
+        self.assertEqual([g["id"] for g in summary.recent_games(con, 1, offset=1, lichess=True)], ["111"])
+        self.assertEqual([g["id"] for g in summary.recent_games(con, 12)], ["111"])      # chess.com only by default
+        r = review.review(con, "abcd1234")
+        self.assertEqual((r["game"]["site"], r["game"]["time_class"], r["game"]["session_pos"]), ("lichess", "rapid", None))
+        self.assertEqual((r["prev"], r["next"]), (None, "efgh5678"))                      # neighbours on Lichess only
+        self.assertEqual(review.review(con, "111")["game"]["site"], "chesscom")
+        self.assertIsNone(review.review(con, "nope"))
+
 
 if __name__ == "__main__":
     unittest.main()

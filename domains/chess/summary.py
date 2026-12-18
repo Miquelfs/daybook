@@ -261,15 +261,29 @@ def game_row(r: sqlite3.Row) -> dict:
     keys = ["url", "local_date", "start_utc", "time_class", "time_control", "rated", "my_color", "my_rating",
             "opp_rating", "opp_name", "result", "how", "opening", "n_moves", "my_clock_end", "duration_s",
             "session_pos", "loss_streak"]
-    out = {k: r[k] for k in keys}
+    have = r.keys()
+    out = {k: (r[k] if k in have else None) for k in keys}
     out["id"] = out["url"].rstrip("/").rsplit("/", 1)[-1]
+    out["site"] = "lichess" if "lichess.org" in out["url"] else "chesscom"
+    if out["site"] == "lichess" and "speed" in have:
+        out["time_class"] = r["speed"]
     return out
 
 
-def recent_games(con: sqlite3.Connection, limit: int = 30, offset: int = 0, ten_only: bool = False) -> list[dict]:
+def recent_games(con: sqlite3.Connection, limit: int = 30, offset: int = 0, ten_only: bool = False,
+                 lichess: bool = False) -> list[dict]:
+    """chess.com games, newest first. `lichess`: my Lichess games mixed in by time (only listed and reviewed —
+    the rating, plan, gate and checklist never read them)."""
     where = f"WHERE account = ? {'AND ' + TEN if ten_only else ''}"
-    rows = con.execute(f"SELECT * FROM games {where} ORDER BY end_time DESC LIMIT ? OFFSET ?",
-                       (current_account(con), limit, offset)).fetchall()
+    if lichess and not ten_only:
+        n = limit + offset
+        rows = con.execute(f"SELECT * FROM games {where} ORDER BY end_time DESC LIMIT ?",
+                           (current_account(con), n)).fetchall()
+        rows += con.execute("SELECT * FROM lichess_games ORDER BY end_time DESC LIMIT ?", (n,)).fetchall()
+        rows = sorted(rows, key=lambda r: r["end_time"], reverse=True)[offset:offset + limit]
+    else:
+        rows = con.execute(f"SELECT * FROM games {where} ORDER BY end_time DESC LIMIT ? OFFSET ?",
+                           (current_account(con), limit, offset)).fetchall()
     out = [game_row(r) for r in rows]
     if out:   # what the engine found in each (its first metrics run)
         q = ",".join("?" * len(out))
@@ -312,7 +326,7 @@ def summary(con: sqlite3.Connection, today: date | None = None, daybook=DAYBOOK_
         "theme": theme_of_week(today),
         "games_total": counts[0],
         "games_ten": counts[1] or 0,
-        "recent": recent_games(con, 12),
+        "recent": recent_games(con, 12, lichess=True),
         "process": process(con, today),
         "by_session": by_session(con),
         "puzzles": _puzzle_stats(con, today),

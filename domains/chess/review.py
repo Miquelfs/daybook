@@ -1,6 +1,7 @@
 """One game, for its review page (D4): the game, what the engine found, the lesson, its puzzles.
 
-A game is addressed by chess.com's id (the last part of its url). The evaluation of every position comes
+A game is addressed by its id (the last part of its url): chess.com's (digits) or Lichess's (8 letters/digits —
+`lichess_games`, listed and reviewed only, never in the rating or the plan). The evaluation of every position comes
 from my moves' rows: cp_before is the position before my move, cp_after the one before theirs — so the
 whole game's curve is there without storing their moves. Key moments: my blunders and mistakes, and
 their blunders (punished or not).
@@ -27,8 +28,16 @@ def game_id(url: str) -> str:
 
 
 def find(con: sqlite3.Connection, gid: str) -> sqlite3.Row | None:
-    return con.execute("SELECT * FROM games WHERE url LIKE ? ORDER BY end_time DESC LIMIT 1",
-                       (f"%/{gid}",)).fetchone()
+    for table in ("games", "lichess_games"):
+        r = con.execute(f"SELECT * FROM {table} WHERE url LIKE ? ORDER BY end_time DESC LIMIT 1",
+                        (f"%/{gid}",)).fetchone()
+        if r is not None:
+            return r
+    return None
+
+
+def is_lichess(g: sqlite3.Row) -> bool:
+    return "lichess.org" in g["url"]
 
 
 def score(cp: int | None) -> float | None:
@@ -78,15 +87,25 @@ def review(con: sqlite3.Connection, gid: str) -> dict | None:
         """SELECT p.id, p.ply, p.move_no, p.kind, p.played_san, s.box, s.due, COALESCE(s.lapses, 0) AS lapses
            FROM puzzles p LEFT JOIN puzzle_state s ON s.puzzle_id = p.id
            WHERE p.url = ? AND p.retired = 0 ORDER BY p.ply""", (url,))]
+    lichess = is_lichess(g)
     acc = current_account(con)
     nb = {}
-    for key, op, order in (("prev", "<", "DESC"), ("next", ">", "ASC")):
-        r = con.execute(f"SELECT url FROM games WHERE account=? AND time_class != 'daily' AND end_time {op} ? "
-                        f"ORDER BY end_time {order} LIMIT 1", (acc, g["end_time"])).fetchone()
+    for key, op, order in (("prev", "<", "DESC"), ("next", ">", "ASC")):   # older / newer game on the same site
+        if lichess:
+            r = con.execute(f"SELECT url FROM lichess_games WHERE end_time {op} ? ORDER BY end_time {order} LIMIT 1",
+                            (g["end_time"],)).fetchone()
+        else:
+            r = con.execute(f"SELECT url FROM games WHERE account=? AND time_class != 'daily' AND end_time {op} ? "
+                            f"ORDER BY end_time {order} LIMIT 1", (acc, g["end_time"])).fetchone()
         nb[key] = game_id(r["url"]) if r else None
+    have = g.keys()
+    game = {k: (g[k] if k in have else None) for k in GAME_KEYS}
+    if lichess:
+        game["time_class"] = g["speed"]
+    game["site"] = "lichess" if lichess else "chesscom"
     from domains.chess.analysis.job import read_status
     return {
-        "id": gid, "game": {k: g[k] for k in GAME_KEYS}, "analysed": bool(run_key), "run_key": run_key,
+        "id": gid, "game": game, "analysed": bool(run_key), "run_key": run_key,
         "moves": moves, "curve": curve(moves), "moments": moments(moves), "metrics": metrics,
         "lesson": lesson["lesson"] if lesson else None, "puzzles": puzzles, "job": read_status(url), **nb,
     }

@@ -2,7 +2,7 @@
 Chess — the road to 2000 rapid (10|0) in 2027 (domains/chess, its own chess.db).
 
   GET  /chess/summary              rating vs milestone, process numbers, chains, composure, recent games
-  GET  /chess/games                games list (?limit, offset, ten=1 for rated 10|0 only)
+  GET  /chess/games                games list (?limit, offset, ten=1 for rated 10|0 only, lichess=1 to mix in Lichess)
   POST /chess/sync                 chess.com now (the Sync button) → the newest game
   GET  /chess/games/{id}/review    one game: moves + evals, key moments, metrics, lesson, its puzzles
   POST /chess/games/{id}/analyse   Stockfish on that game now (own process), progress in the review
@@ -74,8 +74,8 @@ def summary(con: DB):
 
 
 @router.get("/games")
-def games(con: DB, limit: int = 50, offset: int = 0, ten: int = 0):
-    return chess_summary.recent_games(con, min(max(limit, 1), 200), max(offset, 0), bool(ten))
+def games(con: DB, limit: int = 50, offset: int = 0, ten: int = 0, lichess: int = 0):
+    return chess_summary.recent_games(con, min(max(limit, 1), 200), max(offset, 0), bool(ten), bool(lichess))
 
 
 @router.post("/sync")

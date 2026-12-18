@@ -11,7 +11,7 @@ import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Cpu } from "lucid
 import { Bar, BarChart, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ActionButton, Block, Chip, Empty, PageHeader, Panel, Skeleton, Stat, Stats } from "@/components/ui/kit";
 import { Board, type BoardShape } from "@/components/chess/Board";
-import { chessApi, clock, pct, type Fact, type GameReview as Review, type Moment, type ReviewMove } from "@/lib/chess-api";
+import { chessApi, clock, pct, tcLabel, type Fact, type GameReview as Review, type Moment, type ReviewMove } from "@/lib/chess-api";
 
 const AXIS = { fontSize: 10, fill: "var(--viz-axis)" };
 const TIP = "rounded-lg border border-[#27272A] bg-[#0D0D0F] px-3 py-2 text-xs";
@@ -207,7 +207,7 @@ export function GameReview({ id }: { id: string }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [idx, go]);
 
-  const engineOn = !!r?.analysed && (skip || !!r.lesson || r.game.result !== "loss");
+  const engineOn = !!r?.analysed && (skip || !!r.lesson || r.game.result !== "loss" || r.game.site === "lichess");
   const nextMine = engineOn ? byPly.get(idx + 1) : undefined;     // the move about to be played, if it's yours
   const flagged = nextMine && (nextMine.label === "blunder" || nextMine.label === "mistake" || nextMine.opp_blundered);
 
@@ -236,7 +236,8 @@ export function GameReview({ id }: { id: string }) {
   const boardShapes = shapes ?? (flagged && nextMine
     ? [arrow(nextMine.played_uci, bad(nextMine) ? "red" : nextMine.punished ? "green" : "blue"), ...(nextMine.best_uci && nextMine.best_uci !== nextMine.played_uci ? [arrow(nextMine.best_uci, "green")] : [])]
     : []);
-  const tc = g.time_control === "600" ? "10|0" : g.time_class;
+  const tc = tcLabel(g);
+  const lichess = g.site === "lichess";
   const m = r.metrics;
   const myMoves = r.moves;
   const doneJob = r.job?.state === "done" && r.job.finished;
@@ -245,7 +246,7 @@ export function GameReview({ id }: { id: string }) {
     <>
       <PageHeader back={back}
                   title={`${RESULT[g.result]} vs ${g.opp_name ?? "?"}${g.opp_rating ? ` (${g.opp_rating})` : ""}`}
-                  subtitle={[g.local_date && DAY(g.local_date), tc, g.opening, `you ${me}${g.my_rating ? ` ${g.my_rating}` : ""}`].filter(Boolean).join(" · ")}
+                  subtitle={[lichess && "Lichess", g.local_date && DAY(g.local_date), tc, g.opening, `you ${me}${g.my_rating ? ` ${g.my_rating}` : ""}`].filter(Boolean).join(" · ")}
                   right={<div className="flex gap-1">
                     {r.prev && <Link href={`/chess/games/${r.prev}`} className={BTN} aria-label="Older game"><ChevronLeft size={14} /></Link>}
                     {r.next && <Link href={`/chess/games/${r.next}`} className={BTN} aria-label="Newer game"><ChevronRight size={14} /></Link>}
@@ -353,7 +354,7 @@ export function GameReview({ id }: { id: string }) {
           )}
           {doneJob && r.puzzles.length === 0 && r.analysed && <p className="text-xs text-[#52525B]">No puzzles from this game: no clear single answer to any mistake.</p>}
 
-          <a href={g.url} target="_blank" rel="noreferrer" className="block text-xs text-[#71717A] hover:text-[#A1A1AA]">Open on chess.com ↗</a>
+          <a href={g.url} target="_blank" rel="noreferrer" className="block text-xs text-[#71717A] hover:text-[#A1A1AA]">Open on {lichess ? "Lichess" : "chess.com"} ↗</a>
         </div>
       </div>
 

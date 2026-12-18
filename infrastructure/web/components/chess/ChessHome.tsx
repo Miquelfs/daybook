@@ -12,7 +12,7 @@ import { ActionButton, Block, Chip, Empty, Hero, PageHeader, Panel, Pill, Skelet
 import { AreaPlan } from "@/components/plan/AreaPlan";
 import { ChessTabs } from "@/components/chess/ChessTabs";
 import { ChessTodayBlock } from "@/components/chess/TodayChecklist";
-import { chessApi, clock, pct, RESULT_MARK, type ChessGame, type ChessSummary } from "@/lib/chess-api";
+import { chessApi, clock, pct, RESULT_MARK, tcLabel, type ChessGame, type ChessSummary } from "@/lib/chess-api";
 
 const AXIS = { fontSize: 10, fill: "var(--viz-axis)" };
 const TIP = "rounded-lg border border-[#27272A] bg-[#0D0D0F] px-3 py-2 text-xs";
@@ -82,13 +82,15 @@ function RoadChart({ s, view }: { s: ChessSummary; view: View }) {
 
 function GameRow({ g }: { g: ChessGame }) {
   const res = g.result === "win" ? "text-emerald-400" : g.result === "loss" ? "text-rose-400" : "text-[#A1A1AA]";
-  const tc = g.time_control === "600" ? "10|0" : g.time_class;
+  const tc = tcLabel(g);
+  const lichess = g.site === "lichess";
   return (
     <Link href={`/chess/games/${g.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[#18181B] transition-colors">
       <span className={`w-2 h-2 rounded-full shrink-0 border border-[#52525B] ${g.my_color === "white" ? "bg-[#FAFAFA]" : "bg-[#18181B]"}`}
             title={`You played ${g.my_color}`} />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium truncate">{g.opp_name ?? "?"} <span className="text-[#71717A] font-normal">{g.opp_rating ?? ""}</span></p>
+        <p className="text-sm font-medium truncate">{g.opp_name ?? "?"} <span className="text-[#71717A] font-normal">{g.opp_rating ?? ""}</span>
+          {lichess && <span className="ml-2 text-[10px] uppercase tracking-widest text-[#52525B] font-normal" title="Lichess — for puzzles and review, not the rating">Lichess</span>}</p>
         <p className="text-xs text-[#71717A] truncate">
           {g.local_date && DAY(g.local_date)} · {tc}{g.opening ? ` · ${g.opening}` : ""}
           {g.result === "loss" && g.my_clock_end != null ? ` · ${clock(g.my_clock_end)} left` : ""}
@@ -100,7 +102,7 @@ function GameRow({ g }: { g: ChessGame }) {
         {g.blunders != null
           ? <span className={g.blunders ? "text-rose-400" : "text-[#71717A]"} title="Blunders (engine)">{g.blunders}??</span>
           : <span className="text-[#52525B]" title="Not analysed yet">—</span>}
-        {g.result === "loss" && !g.has_lesson && <span className="text-[#F59E0B]" title="No lesson line yet">✎</span>}
+        {g.result === "loss" && !g.has_lesson && !lichess && <span className="text-[#F59E0B]" title="No lesson line yet">✎</span>}
         <span className={`text-sm w-8 text-right ${res}`}>{RESULT_MARK[g.result]}</span>
       </div>
     </Link>
@@ -164,7 +166,7 @@ export function ChessHome() {
           <ChessTodayBlock />
 
           <Block title="Your games" action={<SyncButton />}
-                 note="Tap one to review it: the board, where it turned, what the engine found.">
+                 note="Tap one to review it: the board, where it turned, what the engine found. Lichess games are here for review only — the rating and the plan are chess.com.">
             <Panel className="divide-y divide-[#18181B]">
               {s.recent.length ? s.recent.map((g) => <GameRow key={g.url} g={g} />) : <div className="px-4"><Empty>No games yet.</Empty></div>}
             </Panel>
