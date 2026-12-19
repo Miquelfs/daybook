@@ -391,7 +391,9 @@ export const LocationMap = forwardRef<LocationMapHandle, Props>(function Locatio
       // its own timestamp + activity_type/motion, so consecutive legs can be
       // classified and colored individually instead of drawn as one flat line.
       type LegPoint = { latlng: [number, number]; time: string; activityType: string | null; motion: string | null };
-      const legPoints: LegPoint[] = geojson.features.flatMap((f) => {
+      const phoneFeatures = geojson.features.filter((f) => !f.properties.activity_route);
+      const activityRoutes = geojson.features.filter((f) => f.properties.activity_route && f.geometry.type === "LineString");
+      const legPoints: LegPoint[] = phoneFeatures.flatMap((f) => {
         const props = f.properties;
         if (f.geometry.type === "LineString") {
           const coords = f.geometry.coordinates as [number, number][];
@@ -408,6 +410,32 @@ export const LocationMap = forwardRef<LocationMapHandle, Props>(function Locatio
 
       const allBounds: [number, number][] = legPoints.map((p) => p.latlng);
       const usedModes = new Set<string>();
+
+      // Runs / rides the watch recorded while the phone stayed home: drawn on their own (never joined
+      // to the phone's route), in the sport's colour, linking to the activity.
+      for (const f of activityRoutes) {
+        const props = f.properties;
+        const latlngs = (f.geometry.coordinates as [number, number][]).map(([lng, lat]) => [lat, lng] as [number, number]);
+        const sport = sportOf(props.activity_type);
+        const mode = sport === "other" ? "other_ex" : sport;
+        usedModes.add(mode);
+        L.polyline(latlngs, { color: "#fff", weight: 6, opacity: 0.55 }).addTo(map);
+        const line = L.polyline(latlngs, { color: MODE_STYLE[mode].color, weight: 3.5, opacity: 0.9 }).addTo(map);
+        const when = props.segment_start
+          ? new Date(props.segment_start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+        const el = document.createElement("div");
+        el.style.cssText = "font-family:system-ui;min-width:150px";
+        const title = document.createElement("a");
+        title.href = `/activity/${encodeURIComponent(props.activity_id ?? "")}`;
+        title.textContent = props.activity_name || MODE_STYLE[mode].label;
+        title.style.cssText = "font-weight:600;font-size:13px;color:#111;text-decoration:underline";
+        const sub = document.createElement("div");
+        sub.style.cssText = "font-size:11px;color:#555;margin-top:4px";
+        sub.textContent = `${when ? when + " · " : ""}from the watch's GPS`;
+        el.append(title, sub);
+        line.bindPopup(el, { maxWidth: 240 });
+        allBounds.push(...latlngs);
+      }
 
       if (legPoints.length >= 2) {
         L.polyline(allBounds, { color: "#fff", weight: 6, opacity: 0.55 }).addTo(map);
@@ -448,7 +476,7 @@ export const LocationMap = forwardRef<LocationMapHandle, Props>(function Locatio
 
       markersRef.current = new Map();
       const seen = new Set<string>();
-      geojson.features.forEach((feature) => {
+      phoneFeatures.forEach((feature) => {
         const props = feature.properties;
         if (props.passing) return;                 // driven past: part of the route, not a stop
         const name  = props.place_name ?? props.city ?? null;

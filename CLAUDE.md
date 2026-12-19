@@ -87,6 +87,9 @@ The Pi's SD card is 15 GB. When it hits 100%, SQLite can't open its WAL files an
 - **GPS**: Overland iOS → `/overland` endpoint (stores raw points only) → `overland_process.py`: today's new points every
   hourly `daily_sync` (`overland_process:today` — stops, places, passing); finished days + trips + vehicle drives once a
   night (first run from 03:00). Points newer than the last run show on the day map as one plain line (`raw_line`, `raw: true`).
+  A run / ride the watch recorded while the phone stayed home (< 60 % of its track near a phone point) is added to the
+  day map as its own line from the activity's polyline (`domains/locations/activity_routes.py`, `activity_route: true`,
+  never joined to the phone's route, never a place) — computed on read, so every past day has it.
   - Moving pings are *passing* (`tracks.passing`, `domains/locations/passing.py`: < 3 min, faster than walking in and out, not home):
     route only — never a place, first visit, top place or marker, and not venue-geocoded (city level every 5 km). Fast stretches
     are thinned before segmenting (a point a km / a minute / a turn). Old days are backfilled on API startup.

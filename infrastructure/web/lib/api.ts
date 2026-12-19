@@ -832,6 +832,9 @@ export type GeoFeature = {
     passing?: boolean;             // a ping you were only moving through (car, scooter, train) — route, not a place
     anchor?: [number, number] | null;  // [lng, lat] the place name belongs to (middle point, or the home)
     raw?: boolean;                 // today's pings not processed yet (nightly) — a plain line
+    activity_route?: boolean;      // a run/ride the watch recorded while the phone wasn't there: its own line
+    activity_id?: string;
+    activity_name?: string | null;
   };
 };
 

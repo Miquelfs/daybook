@@ -205,6 +205,12 @@ def get_tracks(date_str: str):
     raw = raw_line(date_str)
     if raw:
         features.append(raw)
+    # runs / rides the watch recorded while the phone stayed home: their own line, never joined to the route
+    from domains.locations.activity_routes import features as _activity_routes
+    try:
+        features.extend(_activity_routes(date_str, features))
+    except Exception as e:                       # noqa: BLE001 — the map never fails on it
+        print(f"[tracks] activity routes {date_str}: {e}")
     return {"type": "FeatureCollection", "features": features}
 
 

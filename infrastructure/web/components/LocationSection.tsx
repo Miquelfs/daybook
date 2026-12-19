@@ -37,7 +37,13 @@ function haversineM(lat1: number, lng1: number, lat2: number, lng2: number): num
 
 function computeDistanceM(tracks: TracksGeoJSON): number {
   let total = 0;
-  const features = tracks.features;
+  // the watch's tracks of runs/rides the phone missed: their own length, no jump to or from them
+  for (const f of tracks.features) {
+    if (!f.properties.activity_route || f.geometry.type !== "LineString") continue;
+    const coords = f.geometry.coordinates as [number, number][];
+    for (let j = 1; j < coords.length; j++) total += haversineM(coords[j - 1][1], coords[j - 1][0], coords[j][1], coords[j][0]);
+  }
+  const features = tracks.features.filter((f) => !f.properties.activity_route);
 
   const endOf = (f: TracksGeoJSON["features"][number]): [number, number] | null => {
     if (f.geometry.type === "Point") {
