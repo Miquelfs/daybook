@@ -63,26 +63,44 @@ def race_from_activity(conn, activity_id: str) -> dict:
             "distance_km": round((a["distance_meters"] or 0) / 1000, 2), "time_s": t, "avg_hr": a["avg_heart_rate"]}
 
 
-def drift(hr: list, speed: list, total_s: float, warmup_min: float = WARMUP_MIN) -> dict:
-    """Pace:HR decoupling over the steady part (after the warm-up, last 2 min dropped)."""
-    pairs = [(h, v) for h, v in zip(hr, speed)]
-    n = len(pairs)
+def drift(hr: list, speed: list, total_s: float, warmup_min: float = WARMUP_MIN, ts: list | None = None) -> dict:
+    """Pace:HR decoupling over the steady hour: from the end of the warm-up for 60 min (never the
+    cool-down, never the last 2 min). Time-weighted: `ts` (ms, the watch's timestamps) when given —
+    Garmin's smart recording logs a point every 1–10 s, so a sample is not a fixed slice of time —
+    else the samples are spread evenly over `total_s`."""
+    n = min(len(hr), len(speed))
     if n < 120 or not total_s:
         raise ValueError("no heart-rate / speed recording for this run")
-    dt = total_s / n
-    lo, hi = int(warmup_min * 60 / dt), n - int(120 / dt)
-    steady = [(h, v) for h, v in pairs[lo:hi] if h and h > 60 and v and v > 1.0]   # moving, HR read
-    if len(steady) * dt < 40 * 60:
+    if ts and len(ts) >= n and ts[n - 1] > ts[0]:
+        t = [(x - ts[0]) / 1000 for x in ts[:n]]
+        end_s = t[-1]
+    else:
+        dt = total_s / n
+        t = [i * dt for i in range(n)]
+        end_s = total_s
+    lo_s = warmup_min * 60
+    hi_s = min(end_s - 120, lo_s + 60 * 60)
+    steady = []                                 # (time, hr, speed, seconds it stands for)
+    for i in range(n):
+        h, v = hr[i], speed[i]
+        w = min((t[i + 1] if i + 1 < n else end_s) - t[i], 30)      # a pause counts at most 30 s
+        if lo_s <= t[i] < hi_s and h and h > 60 and v and v > 1.0 and w > 0:   # moving, HR read
+            steady.append((t[i], h, v, w))
+    secs = sum(x[3] for x in steady)
+    if secs < 40 * 60:
         raise ValueError("the steady part is under 40 min — the test needs ~60 min after the warm-up")
-    mid = len(steady) // 2
+    mid_t = (steady[0][0] + steady[-1][0]) / 2
+    first = [x for x in steady if x[0] < mid_t]
+    second = [x for x in steady if x[0] >= mid_t]
+
+    def avg(xs, k):
+        return sum(x[k] * x[3] for x in xs) / sum(x[3] for x in xs)
 
     def ef(xs):
-        return (sum(v for _, v in xs) / len(xs)) / (sum(h for h, _ in xs) / len(xs))
+        return avg(xs, 2) / avg(xs, 1)
 
-    first, second = ef(steady[:mid]), ef(steady[mid:])
-    pct = (first - second) / first * 100
-    avg_hr = sum(h for h, _ in steady) / len(steady)
-    hr1 = sum(h for h, _ in steady[:mid]) / mid
+    pct = (ef(first) - ef(second)) / ef(first) * 100
+    avg_hr, hr1 = avg(steady, 1), avg(first, 1)
     if pct <= DRIFT_OK_PCT:
         aet = round(hr1)                       # held without drifting: the aerobic threshold is at least here
         verdict = ("Under 5 % drift — your aerobic threshold is at least this heart rate"
@@ -91,7 +109,7 @@ def drift(hr: list, speed: list, total_s: float, warmup_min: float = WARMUP_MIN)
         aet = round(hr1 - min(10, 2 + (pct - DRIFT_OK_PCT) * 1.5))
         verdict = "Over 5 % drift — that heart rate is above your aerobic threshold; Z2 now ends lower."
     return {"decoupling_pct": round(pct, 1), "avg_hr": round(avg_hr), "first_half_hr": round(hr1),
-            "steady_min": round(len(steady) * dt / 60), "aerobic_hr": aet, "verdict": verdict}
+            "steady_min": round(secs / 60), "aerobic_hr": aet, "verdict": verdict}
 
 
 def drift_from_activity(conn, activity_id: str) -> dict:
@@ -99,8 +117,9 @@ def drift_from_activity(conn, activity_id: str) -> dict:
     streams = _load_streams(conn, activity_id)
     hr = _find_stream(streams, "directheartrate", "heart_rate", "heartrate", "direct_heart_rate") or []
     sp = _find_stream(streams, "directspeed", "speed", "direct_speed", "enhanced_speed") or []
+    ts = _find_stream(streams, "directtimestamp", "timestamp") or None
     m = min(len(hr), len(sp))
-    out = drift(hr[:m], sp[:m], a["duration_seconds"] or a["moving_time_seconds"] or 0)
+    out = drift(hr[:m], sp[:m], a["duration_seconds"] or a["moving_time_seconds"] or 0, ts=ts)
     return {**out, "activity_id": a["id"], "date": a["date"]}
 
 

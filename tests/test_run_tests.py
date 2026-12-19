@@ -48,6 +48,40 @@ class RunTestsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_tests.drift(hrs, sp, t)
 
+    def test_drift_uses_the_watch_timestamps(self):
+        """Smart recording: dense points when HR/pace change, sparse when steady. Spread evenly, the
+        steady hour would land on the wrong minutes; with the timestamps it reads the real ones."""
+        hr, sp, ts, t = [], [], [], 0.0
+        def add(n, step, h, v):
+            nonlocal t
+            for _ in range(n):
+                hr.append(h); sp.append(v); ts.append(t * 1000); t += step
+        add(450, 2, 130.0, 2.6)                 # 15' warm-up, a point every 2 s
+        add(360, 5, 150.0, 3.0)                 # 30' at 150 bpm, every 5 s
+        add(180, 10, 150.0, 3.0 * 0.97)         # 30' at 150, 3 % slower, every 10 s
+        add(300, 1, 140.0, 2.4)                 # 5' cool-down, every second
+        out = run_tests.drift(hr, sp, t, ts=ts)
+        self.assertAlmostEqual(out["decoupling_pct"], 3.0, delta=0.2)
+        self.assertEqual((out["steady_min"], out["first_half_hr"]), (60, 150))
+        evenly = run_tests.drift(hr, sp, t)     # the old reading: the cool-down's dense points swamp it
+        self.assertNotAlmostEqual(evenly["decoupling_pct"], 3.0, delta=0.5)
+
+    def test_tests_keep_their_own_length(self):
+        import sqlite3
+        from domains.training import session_fit
+        con = sqlite3.connect(":memory:")
+        con.execute("""CREATE TABLE plan_sessions (id INTEGER PRIMARY KEY, session_type TEXT, duration_min INTEGER,
+                       effective_duration_min INTEGER, eff_override INTEGER, status TEXT)""")
+        con.executemany("INSERT INTO plan_sessions VALUES (?,?,?,?,?,?)", [
+            (1, run_tests.DRIFT_TYPE, 80, 88, None, "completed"),
+            (2, "Test - FTP ramp", 60, 66, None, "pending"),
+            (3, "Test - Run aerobic drift (outdoor)", 80, 60, 60, "pending"),    # set by hand: stays
+            (4, "Easy run", 40, 44, None, "pending")])                         # not a test: stays
+        self.assertEqual(session_fit.tests_own_length(con), 2)
+        self.assertEqual([r[0] for r in con.execute("SELECT effective_duration_min FROM plan_sessions ORDER BY id")],
+                         [80, 60, 60, 44])
+        self.assertEqual(session_fit.tests_own_length(con), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -164,6 +164,8 @@ def _reflow_week(conn, monday, sessions, reader, today, race, vf, taper_mode: st
     def base_eff(s) -> int:
         if "eff_override" in s.keys() and s["eff_override"]:
             return s["eff_override"]
+        if (s["session_type"] or "").lower().startswith("test"):
+            return s["duration_min"]    # a test is its protocol (15' + 60' + 5'): no volume factor, no taper
         return max(10, round(s["duration_min"] * vf * taper_factor(taper_mode, date.fromisoformat(s["session_date"]), race)))
 
     def role(s) -> str:

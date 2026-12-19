@@ -209,3 +209,18 @@ def repair(conn) -> int:
         n += 1
     conn.commit()
     return n
+
+
+def tests_own_length(conn) -> int:
+    """Test sessions planned at their own length: the re-plan used to scale them by the plan's volume
+    factor (the 80' drift test became 88', and the run read as 9 % short). Completed ones too, so
+    Planned vs actual is fair. A hand-set length (eff_override) stays. Idempotent."""
+    try:
+        cur = conn.execute(
+            """UPDATE plan_sessions SET effective_duration_min = duration_min
+               WHERE lower(session_type) LIKE 'test%' AND duration_min IS NOT NULL AND eff_override IS NULL
+                 AND COALESCE(effective_duration_min, -1) != duration_min""")
+        conn.commit()
+        return cur.rowcount
+    except Exception:                                   # noqa: BLE001
+        return 0

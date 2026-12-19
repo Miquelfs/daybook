@@ -231,8 +231,9 @@ rebuild it re-attaches to the new rows and drops the orphans (template routes on
 Run zones (`domains/training/hr_zones.py`): % of run threshold HR — Z2 = 80–85 % (the research "zone 2", under the
 aerobic threshold), or up to `athlete_zones.aerobic_hr` once a drift test measured it. Run benchmarks
 (`domains/training/run_tests.py`, `POST /race-plans/benchmarks`): `run_race` (a 20–180 min race → threshold pace + HR,
-scaled to 1 h) and `run_drift` (15' warm-up + 60' at one HR; Pa:HR drift ≤ 5 % → that HR is the AeT); both read the
-session's run, else that day's. Never set the run threshold from 90 % of max HR when a test exists (optical spikes).
+scaled to 1 h) and `run_drift` (15' warm-up + 60' at one HR; Pa:HR drift ≤ 5 % → that HR is the AeT; read over the 60' after the warm-up, time-weighted by the watch's
+timestamps — smart recording isn't evenly spaced); both read the session's run, else that day's. A `Test …` session is
+always its own length: reflow's `base_eff` skips the volume factor and taper (`session_fit.tests_own_length` on startup). Never set the run threshold from 90 % of max HR when a test exists (optical spikes).
 Palma Marathon (`plan_templates/palma_marathon.py`, 17 Oct 2027, sub-3:15): 25 weeks from the Monday after the 312;
 MP steps use the fixed goal-pace token `{pace:s:277}` (b_race.GOAL_TOKEN), not the threshold-derived race pace.
 The cockpit shows the nearest upcoming goal.
